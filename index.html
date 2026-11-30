@@ -157,7 +157,7 @@
 
   .card h3 { font-size: 14px; margin: 16px 0 0; }
 
-  /* The Likely next table, shown by "Likely next" (in the Lines and Positions tiles); a row opens it on the Studies page */
+  /* The Show lines / Show positions table (in the Lines and Positions tiles); a row opens it on the Studies page */
   .report-table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
   .report-table th { text-align: left; font-weight: 400; color: var(--muted); font-size: 13px; padding: 4px 8px; }
   .report-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
@@ -173,7 +173,7 @@
   .practice-side .panel { flex: none; min-width: 0; }
   .studies-to-practice h2 { margin: 0 0 10px; }
   #practice-message:empty { display: none; }
-  /* "Likely next" under a tile's options: a small link to the Likely next table */
+  /* "Show lines" / "Show positions" under a tile's options: a small link to its table */
   .next-link { align-self: flex-start; padding: 0; background: none; box-shadow: none; font-size: 13px; color: var(--accent); }
   .next-link:hover:not(:disabled) { background: none; text-decoration: underline; color: var(--accent); }
   .preset-row { display: flex; align-items: center; gap: 8px; }
@@ -349,7 +349,7 @@
   .win-bar .black-wins { background: #2b2a28; color: #ddd; box-shadow: inset 0 0 0 1px #4a4743; }
   .panel.review-comment { padding: 12px 14px; background: var(--surface-2); font-size: 16px; } /* stands out when shown */
   .review-comment:empty { display: none; }
-  /* A danger position (see dangerAt): its tile on the Studies page, with an orange edge, and the
+  /* A danger position (see dangerAt and isYourDangerPosition): its tile on the Studies page, with an orange edge, and the
      orange dot after a move leading to one in the move tree. Orange, as amber is the study authors',
      violet the errors', and teal and gray the masters and Lichess moves'. */
   /* A move of yours below 100% (the violet dot), selected: its errors, with a violet edge */
@@ -358,15 +358,7 @@
   .review-masters:empty { display: none; }
   .review-masters h3 { margin: 0 0 4px; font-size: 15px; color: #2fc4c4; }
   .review-masters p { margin: 0 0 4px; }
-  /* With Recall, your expected loss at the position on the board (see renderLossTile), with the errors' violet edge */
-  .panel.review-loss { padding: 12px 14px; border-left: 4px solid #8a5cf6; }
-  .review-loss:empty { display: none; }
-  .review-loss h3 { margin: 0 0 4px; font-size: 15px; color: #b39dfa; }
-  .review-loss p { margin: 0 0 4px; }
-  .review-loss .last-tested { margin: 6px 0 0; }
-  .review-loss .danger-line { color: var(--danger-text); } /* Danger position (you), in the danger positions' orange */
-  .review-loss .loss-moves div { color: var(--muted); }
-  /* A move's Δ by its loss (see lossDelta): none, below the tile's danger threshold, at it or more */
+  /* A move's Δ by its loss (see lossDelta): none, below the tile's threshold, at it or more */
   .loss-none { color: #7fb83a; } .loss-some { color: #e0a43a; } .loss-big { color: #e06060; }
   .panel.review-danger { padding: 12px 14px; border-left: 4px solid var(--danger); }
   .review-danger:empty { display: none; }
@@ -626,7 +618,7 @@
         <div class="panel">
           <h2>Lines</h2>
           <div id="lines-choice" class="choices" role="radiogroup" aria-label="Lines"></div>
-          <button id="show-lines-btn" class="next-link">Likely next</button>
+          <button id="show-lines-btn" class="next-link">Show lines</button>
           <p id="lines-note" class="muted"></p>
           <button id="lines-start" class="primary chooser-start">Start practice</button>
         </div>
@@ -636,12 +628,11 @@
           <button id="levels-toggle" class="levels-opener" aria-expanded="false" aria-controls="levels-body"><span class="toggle-mark" aria-hidden="true">▸</span>Thresholds</button>
           <div id="levels-body" class="levels-body hidden">
             <label class="level-row" title="Repertoire recall below this">Low recall: below <select id="low-recall-level"></select></label>
-            <label class="level-row" title="Expected loss (you): your first moves">Danger (you): ≥ <select id="your-danger-level"></select></label>
-            <label class="level-row" title="Expected loss (Lichess): the Lichess moves">Danger (Lichess): ≥ <select id="lichess-danger-level"></select></label>
-            <label class="level-row" title="A Lichess move's eval loss">Refutations: ≥ <select id="refutation-level"></select></label>
+            <label class="level-row" title="A first move of yours losing this much: Danger (you)">Your danger: ≥ <select id="your-danger-level"></select></label>
+            <label class="level-row" title="A Lichess move losing this much: Danger (Lichess) and Refutations">Lichess loss: ≥ <select id="lichess-loss-level"></select></label>
             <label class="level-row" title="Positions expected to be reached in less than 1 in [x] of your games">Exclude: <select id="rare-select"></select></label>
           </div>
-          <button id="show-positions-btn" class="next-link">Likely next</button>
+          <button id="show-positions-btn" class="next-link">Show positions</button>
           <p id="positions-note" class="muted"></p>
           <button id="positions-start" class="primary chooser-start">Start practice</button>
         </div>
@@ -729,7 +720,6 @@
         </div>
         <div id="review-stats" class="panel review-stats"></div>
         <div id="review-comment" class="panel review-comment"></div>
-        <div id="review-loss" class="panel review-loss" aria-live="polite"></div>
         <div id="review-masters" class="panel review-masters" aria-live="polite"></div>
         <div id="review-danger" class="panel review-danger" aria-live="polite"></div>
       </div>
@@ -761,10 +751,10 @@
     </div>
   </div>
 
-  <!-- Likely next: a table shown over the Practice page (Test probabilities until 20 November 2026) -->
+  <!-- Show lines / Show positions: a table shown over the Practice page (Test probabilities until 20 November 2026, then Likely next until 30 November) -->
   <div id="probabilities" class="table-overlay hidden">
     <div class="card table-card" role="dialog" aria-modal="true" aria-labelledby="probabilities-title">
-      <div class="overlay-head"><h2 id="probabilities-title">Likely next</h2><button id="probabilities-close" class="icon-btn overlay-close" aria-label="Close" title="Close (Esc)">×</button></div>
+      <div class="overlay-head"><h2 id="probabilities-title">Lines to test</h2><button id="probabilities-close" class="icon-btn overlay-close" aria-label="Close" title="Close (Esc)">×</button></div>
       <div id="probabilities-settings" class="muted"></div>
       <table class="report-table"><thead><tr id="probabilities-columns"></tr></thead><tbody id="probabilities-rows"></tbody></table>
       <p id="probabilities-note" class="muted"></p>
@@ -808,17 +798,14 @@
         <!-- In alphabetical order; a category (e.g. Moves) is sorted by its name (indented, gray), its terms under it, also in order, except
              Moves: main and alternative first, error and mistake last (the user's order). The terms line up at the left. -->
         <table class="help-table definitions-table">
-          <tr><td><b>Chance next</b></td><td>In the Likely next table: how likely a line or position is to come up next</td></tr>
+          <tr><td><b>Chance next</b></td><td>In the Show lines and Show positions tables: how likely a line or position is to come up next</td></tr>
+          <tr><td><b>Δ</b></td><td>A move's change in evaluation against the engine's best move, for the side playing it, e.g. Δ−0.5 (Δ0.0: as good as the best; mate counts as 10)</td></tr>
           <tr class="help-category"><td colspan="2"><b>Games</b></td></tr>
           <tr class="in-category"><td><b>Lichess games</b></td><td>Rated games played on Lichess, in the selected ratings and time controls (Lichess's Opening Explorer)</td></tr>
           <tr class="in-category"><td><b>Master games</b></td><td>Games between players rated 2200+ FIDE, over the board (Lichess's Masters database)</td></tr>
           <tr class="help-category"><td colspan="2"><b>Lines</b></td></tr>
           <tr class="in-category"><td><b>Line</b></td><td>A path through a chapter from move 1: one of your study's moves at each of your turns, and each reply it gives</td></tr>
           <tr class="in-category"><td><b>Main line</b></td><td>A line of main moves only, for both sides</td></tr>
-          <tr class="help-category"><td colspan="2"><b>Losses</b></td></tr>
-          <tr class="in-category"><td><b>Expected loss (Lichess)</b></td><td>The average Δ of the Lichess moves, weighted by how often each is played (the position needs 50 games)</td></tr>
-          <tr class="in-category"><td><b>Expected loss (you)</b></td><td>The average Δ of your last 10 tries' first moves</td></tr>
-          <tr class="in-category"><td><b>Δ</b></td><td>A move's change in evaluation against the engine's best move, for the side playing it, e.g. Δ−0.5 (Δ0.0: as good as the best; mate counts as 10)</td></tr>
           <tr><td><b>Main color</b></td><td>A chapter's Orientation; the <b>other color</b> is the opposite side. A chapter can be practiced from either or both</td></tr>
           <tr class="help-category"><td colspan="2"><b>Moves</b></td></tr>
           <tr class="in-category"><td><b>Main move</b></td><td>Your study's first move in a position</td></tr>
@@ -828,14 +815,14 @@
           <tr class="in-category"><td><b>Error</b></td><td>A move you play that isn't one of your study's moves, or is one annotated ?, ?? or ?!</td></tr>
           <tr class="in-category"><td><b>Mistake</b></td><td>A move annotated ? (mistake), ?? (blunder) or ?! (dubious) in a study</td></tr>
           <tr class="help-category"><td colspan="2"><b>Positions</b></td></tr>
-          <tr class="in-category"><td><b>Danger position (Lichess)</b></td><td>Expected loss (Lichess) at the Lichess danger threshold or more (default 0.5; set under Thresholds on the Practice page)</td></tr>
-          <tr class="in-category"><td><b>Danger position (you)</b></td><td>Expected loss (you) at your danger threshold or more (default 0.5; set under Thresholds on the Practice page)</td></tr>
+          <tr class="in-category"><td><b>Danger position (Lichess)</b></td><td>A Lichess move here loses the Lichess loss threshold or more (default 1.0; set under Thresholds on the Practice page; the position needs 50 games)</td></tr>
+          <tr class="in-category"><td><b>Danger position (you)</b></td><td>In your last 10 tries here, a first move that lost your danger threshold or more (default 1.0; set under Thresholds on the Practice page)</td></tr>
           <tr class="in-category"><td><b>Rarely reached</b></td><td>Opponents lead you there in under 1 game in 100 (the shares of their moves on the way, multiplied)</td></tr>
           <tr class="in-category"><td><b>Very rarely reached</b></td><td>The same, under 1 game in 1,000</td></tr>
           <tr class="help-category"><td colspan="2"><b>Recall</b></td></tr>
           <tr class="in-category"><td><b>Low recall</b></td><td>Recall below the low recall threshold (default 75%; set under Thresholds on the Practice page)</td></tr>
           <tr class="in-category"><td><b>Repertoire recall</b></td><td>Over your last 10 tries in the position, the proportion that were correct first time</td></tr>
-          <tr><td><b>Refutations</b></td><td>Positions after an opponent's Lichess move that loses the refutation threshold or more (default 1.0; set under Thresholds on the Practice page). The right move is your study's reply or, where it has none, the engine's best (or one of its best 3 within 0.2 evaluation)</td></tr>
+          <tr><td><b>Refutations</b></td><td>Positions after an opponent's Lichess move that loses the Lichess loss threshold or more (default 1.0; set under Thresholds on the Practice page). The right move is your study's reply or, where it has none, the engine's best (or one of its best 3 within 0.2 evaluation)</td></tr>
           <tr><td><b>Repertoire</b></td><td>A named set of chapters from your studies, each practiced from its main color, the other or both; <b>All</b> (every chapter, from its main color) is built in</td></tr>
           <tr><td><b>Spaced repetition</b></td><td>Picks the next line or position at random by priority, so positions you're weak on, are due, or are likely to meet or dangerous come up more often</td></tr>
           <tr><td><b>Try</b></td><td>Each of your moves in a line, or the move in a single position</td></tr>
@@ -864,8 +851,8 @@
               <li>A drill plays each of its positions once a round, e.g. "Low recall · 3 of 12".</li>
             </ul>
           </li>
-          <li><b>Thresholds</b> (under the options): the low recall, danger and refutation thresholds (see Definitions), and <b>Exclude</b>, which leaves out rarely reached positions.</li>
-          <li><b>Likely next</b>: what's most likely to come up; click a row to open it on the Studies page.</li>
+          <li><b>Thresholds</b> (under the options): the low recall threshold, your danger threshold and the Lichess loss threshold (see Definitions), and <b>Exclude</b>, which leaves out rarely reached positions.</li>
+          <li><b>Show lines</b> / <b>Show positions</b>: what's most likely to come up next, with each one's chance; click a row to open it on the Studies page.</li>
           <li>Any of your study's moves is right, and the line follows it. Try as often as you like. After a first try, <b>Hint</b> circles the piece, then shows the move. <b>Skip</b> moves on; <b>End practice</b> stops; answers so far count.</li>
           <li>The chapter and position names are hidden (★★★); click to show.</li>
           <li>Comments are blue bubbles in the move list. Click a move, or ← → (Home, End), to look back.</li>
@@ -874,7 +861,7 @@
         <h3>Error messages</h3>
           <p>Up to three lines: what your move is (e.g. "Not your main move"), whether masters play it ("#3 masters move (12%)") and whether Lichess players do ("#4 Lichess move (8%)").</p>
         <h3>The small board</h3>
-          <p>Hover over (or tap) a move in the move list or Likely next for its board.</p>
+          <p>Hover over (or tap) a move in the move list or the Show lines / Show positions tables for its board.</p>
         <h3>Repertoire recall</h3>
           <ul>
             <li>Main lines keeps its own recall, where only the main move is right.</li>
@@ -890,6 +877,7 @@
             <li><b>Weakness</b>: 1 + 2 × (1 − recall): 1 at 100%, 3 at 0%.</li>
             <li><b>Due</b>: days since last tested ÷ 2<sup>7 × recall</sup> days (1 at 0%, about 11 at 50%, 128 at 100%), from 0.1 to 3 (3 if unknown).</li>
             <li>A line uses its weakest position's recall (untried: 0%), and counts as tested only when played through from move 1.</li>
+            <li>In Danger (you), Danger (Lichess) and Refutations, <b>severity</b> replaces weakness and danger: each losing move's share × its loss, added up.</li>
           </ul>
           <table class="help-table">
             <tr><th>Example</th><th>Need</th></tr>
@@ -915,7 +903,7 @@
         <ul>
           <li>Click a study for its chapters, a chapter to open it. ← → (Home, End) step through the moves, ↑ ↓ change chapter. Works offline.</li>
           <li>The switch chooses the arrows: <b>Study</b>, <b>Recall</b>, <b>Lichess</b> or <b>Masters</b> (see Colors). Hover over an arrow's square for the move and its Δ.</li>
-          <li>Tiles: with Lichess or Masters, how often the position is reached and the results; with Recall, <b>Expected loss (you)</b>; with Lichess, <b>Danger position (Lichess)</b>; with Masters, when your main move isn't a masters move.</li>
+          <li>Tiles: with Lichess or Masters, how often the position is reached and the results; with Recall, <b>Danger position (you)</b>; with Lichess, <b>Danger position (Lichess)</b>; with Masters, when your main move isn't a masters move.</li>
           <li>The bar beside the board is Stockfish's evaluation; hover for the depth. Every position is evaluated once, in the background (online only).</li>
           <li><b>▶</b> on a study or chapter practices all its lines; End practice returns here. During practice, the board icon opens the position here.</li>
         </ul>
@@ -1153,16 +1141,16 @@ const DEFAULT_SETTINGS = {
   review: { view: 'study' },
   // A position of yours has low recall below this repertoire recall (see isLowRecall): LOW_RECALL_LEVELS.
   lowRecallLevel: 0.75,
-  // A position is a danger position when its expected loss is this many pawns or more, in tenths, 0.2–1.5:
-  // yours by your expected loss (isYourDangerPosition), Lichess's by the Lichess expected loss (dangerAt).
-  yourDangerLevel: 0.5,
-  lichessDangerLevel: 0.5,
-  // A Lichess move is refutable when it drops the evaluation this many pawns or more (see refutationItems): 0.5–3.0.
-  refutationLevel: 1,
+  // The loss thresholds, in pawns (LOSS_LEVELS; the user's decisions, 30 November 2026): your danger threshold, a
+  // first move of yours losing this much makes a Danger position (you) (isYourDangerPosition); the Lichess loss
+  // threshold, a Lichess move losing this much makes a Danger position (Lichess) (dangerAt) at its side's move,
+  // and a refutation position after it (refutationItems).
+  yourLossLevel: 1,
+  lichessLossLevel: 1,
 };
 const LOW_RECALL_LEVELS = [0.5, 0.75, 0.9, 1]; // the user's choices, 27 November 2026
-const DANGER_LEVELS = Array.from({ length: 14 }, (_, k) => (k + 2) / 10);
-const REFUTATION_LEVELS = Array.from({ length: 26 }, (_, k) => (k + 5) / 10);
+const LOSS_LEVELS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]; // the user's choices, 30 November 2026
+const lossLevelText = x => x.toFixed(x * 2 % 1 ? 2 : 1); // 0.25, 0.5, 1.0
 
 // Saved settings, with anything missing or invalid replaced by its default.
 function checkedSettings(saved) {
@@ -1179,9 +1167,8 @@ function checkedSettings(saved) {
     },
     review: { view: ARROW_VIEWS.includes(v.review?.view) ? v.review.view : d.review.view },
     lowRecallLevel: LOW_RECALL_LEVELS.includes(v.lowRecallLevel) ? v.lowRecallLevel : d.lowRecallLevel,
-    yourDangerLevel: DANGER_LEVELS.includes(v.yourDangerLevel) ? v.yourDangerLevel : d.yourDangerLevel,
-    lichessDangerLevel: DANGER_LEVELS.includes(v.lichessDangerLevel) ? v.lichessDangerLevel : d.lichessDangerLevel,
-    refutationLevel: REFUTATION_LEVELS.includes(v.refutationLevel) ? v.refutationLevel : d.refutationLevel,
+    yourLossLevel: LOSS_LEVELS.includes(v.yourLossLevel) ? v.yourLossLevel : d.yourLossLevel,
+    lichessLossLevel: LOSS_LEVELS.includes(v.lichessLossLevel) ? v.lichessLossLevel : d.lichessLossLevel,
   };
 }
 
@@ -1927,16 +1914,16 @@ function isLichessMove(epd, s) {
   return !!n && gamesWith(st, s) / n >= LICHESS_SHARE;
 }
 
-// A danger position (the user's definition, 19 November 2026): one where the Lichess moves played there
-// lose, on average, the Lichess danger threshold or more (settings.lichessDangerLevel, 0.5 pawns by default): its
-// expected loss, the sum over its Lichess moves (5% or more of the games, at the chosen ratings and time
-// controls) of each move's share of the games × how many pawns it drops the engine's evaluation, compared
-// with the engine's best move there, for the side playing it (mate counts as 10 pawns; a drop is never
-// below 0). At either side's move. (Until 19 November 2026: more than 20% of the games playing a move
-// scoring 10 points worse, from the game results.)
+// A Danger position (Lichess) (the user's definition, 30 November 2026): one where a Lichess move (5% or more
+// of the games, at the chosen ratings and time controls) drops the engine's evaluation, compared with the
+// engine's best move there, by the Lichess loss threshold or more (settings.lichessLossLevel, 1.0 pawn by
+// default), for the side playing it (mate counts as 10 pawns; a drop is never below 0). At either side's
+// move. (From 19 to 30 November 2026: its expected loss, the share-weighted sum of its Lichess moves' drops, at
+// the Lichess danger threshold or more; until 19 November: more than 20% of the games playing a move scoring
+// 10 points worse, from the game results.)
 // Claude's details: the position needs 50 games or more. A Lichess move among the engine's best 3 moves
 // takes its evaluation from that line; any other needs the position after it evaluated (see
-// extraPositions). Until every one is known, the expected loss isn't (null).
+// extraPositions). Until every one is known, the drops aren't (null).
 const DANGER_MIN_GAMES = 50, MATE_PAWNS = 10;
 // An evaluation line in pawns from White's side (mate as 10 pawns).
 const pawnsOf = line => 'mate' in line ? Math.sign(line.mate || -1) * MATE_PAWNS : line.cp / 100;
@@ -1968,18 +1955,18 @@ function judgedMoves(epd, list, shareOf) {
   }).filter(Boolean).sort((a, b) => b.share - a.share);
 }
 
-// A position's expected loss: { loss (pawns), moves: [{ san, share, drop (pawns) }] } (most played
-// first), or null while it can't be known (no statistics, under 50 games, or evaluations still to come).
-// Cached until the statistics, the evaluations or the level change (forgetDanger).
+// A position's Lichess moves with their drops: { moves: [{ san, share, drop (pawns) }] } (most played
+// first), or null while they can't be known (no statistics, under 50 games, or evaluations still to come).
+// Cached until the statistics or the evaluations change (forgetDanger).
 const dangerCache = new Map();
 const forgetDanger = () => dangerCache.clear();
-function expectedLossAt(epd) {
+function lichessDropsAt(epd) {
   if (dangerCache.has(epd)) return dangerCache.get(epd);
-  const answer = workOutExpectedLoss(epd);
+  const answer = workOutDrops(epd);
   dangerCache.set(epd, answer);
   return answer;
 }
-function workOutExpectedLoss(epd) {
+function workOutDrops(epd) {
   const ev = evalAt(epd), moves = lichessMovesAt(epd);
   if (!ev?.lines.length || !moves.length) return null;
   const sign = epd.split(' ')[1] === 'w' ? 1 : -1; // to the side to move's view
@@ -1990,7 +1977,7 @@ function workOutExpectedLoss(epd) {
     if (after == null) return null; // its evaluation is still to come
     judged.push({ san: m.san, share: m.share, drop: Math.max(0, best - sign * after) });
   }
-  return { loss: judged.reduce((sum, m) => sum + m.share * m.drop, 0), moves: judged };
+  return { moves: judged };
 }
 // The evaluation after one of a position's Lichess moves m, in pawns from White's side: from the
 // position's own evaluation (ev) when it's one of the engine's best moves there, else the position after
@@ -2030,7 +2017,7 @@ function moveDelta(epd, pos, move) {
 const deltaText = d => { const t = Math.abs(d).toFixed(1); return t === '0.0' ? 'Δ0.0' : `Δ−${t}`; };
 
 // The positions after the Lichess moves of the study positions (given) that the engine also needs, for
-// their expected loss, and after their masters moves, for the Masters view's square tips: those not among
+// their drops, and after their masters moves, for the Masters view's square tips: those not among
 // the engine's best moves there (known once the study position is evaluated), not evaluated yet, not
 // themselves study positions and not the end of the game. [[epd, fen]]
 function extraPositions(studied, { evaluated = false } = {}) { // evaluated: those already evaluated too
@@ -2041,7 +2028,7 @@ function extraPositions(studied, { evaluated = false } = {}) { // evaluated: tho
     const moves = [...lichessMovesAt(epd), ...mastersMovesAt(epd)], pos = moves.length && positionOf(epd);
     for (const m of moves) if (m.ended === undefined && !lineFor(ev, pos, m) && (evaluated || !evalAt(m.epdAfter)) && !studied.has(m.epdAfter)) out.set(m.epdAfter, m.fenAfter);
   }
-  // And after every move you've tried (your errors), for the Recall view's Δ and your expected loss.
+  // And after every move you've tried (your errors), for the Recall view's Δ and Danger position (you).
   for (const [epdAfter, fenAfter] of triedPositions()) if ((evaluated || !evalAt(epdAfter)) && !studied.has(epdAfter)) out.set(epdAfter, fenAfter);
   return [...out];
 }
@@ -2075,20 +2062,25 @@ function evaluateAfterError(pos, move) {
   else startEvaluations();
 }
 
-// The position's expected loss if it's a Danger position (Lichess) (at the Lichess danger threshold or more), else null.
+// Whether a Lichess move loses the Lichess loss threshold or more.
+const isLichessLoss = m => m.drop >= settings.lichessLossLevel - 1e-9;
+// The position's Lichess moves with their drops (see lichessDropsAt) if it's a Danger position (Lichess), else null.
 function dangerAt(epd) {
-  const e = expectedLossAt(epd);
-  return e && e.loss >= settings.lichessDangerLevel - 1e-9 ? e : null;
+  const e = lichessDropsAt(epd);
+  return e && e.moves.some(isLichessLoss) ? e : null;
 }
 
-// A Danger position (you) (the user's definition, 20 November 2026): one of your positions whose your
-// expected loss (see yourExpectedLoss) is your danger threshold or more, as a Danger position (Lichess) is by
-// its Lichess expected loss (see dangerAt). The Recall view's orange dot and the Your expected loss tile's
-// line; null until known (no tries, or evaluations still to come) or below the level.
+// A Danger position (you) (the user's definition, 30 November 2026): one of your positions where, in your
+// last 10 tries, a first move lost your danger threshold or more (see yourFirstMoves), as a Danger position
+// (Lichess) is by a Lichess move (see dangerAt); so it stays one until that try is no longer among the last 10.
+// Errors that lose less count only against repertoire recall. (From 20 to 30 November 2026: your expected loss,
+// the share-weighted Δ of those first moves, at your danger threshold or more.) The Recall view's orange dot
+// and its Danger position (you) tile; false until known (no tries, or evaluations still to come).
+const isYourLoss = m => -m.delta >= settings.yourLossLevel - 1e-9;
 function isYourDangerPosition(node, own) {
   if (!node.children.some(c => isShownAsYours(c, own))) return false; // (judged from saved evaluations, as dangerAt)
-  const e = yourExpectedLoss(node);
-  return !!e && !e.pending && e.loss >= settings.yourDangerLevel - 1e-9;
+  const e = yourFirstMoves(node);
+  return !!e && !e.pending && e.moves.some(isYourLoss);
 }
 
 // Saves this line's attempts into your history, each under its position.
@@ -2812,8 +2804,8 @@ const KEY_TREE = [
   { sample: 'e5<span class="tree-dot masters-dot"></span>', meaning: "Leads to a position where your study's move isn't a masters move (select it to see theirs)" },
   { sample: '<span class="untested-move">a6</span>', meaning: "Not tested: a move of yours other than the main one, annotated as a mistake, or after one" },
   { sample: '<span class="quality-good">♘f3</span> <span class="quality-mistake">h3</span>', meaning: "Annotated in your study, in the annotation's color" },
-  { sample: '<span class="tree-dot danger-dot"></span>', meaning: 'Leads to a danger position (Lichess): the Lichess moves played there lose the Lichess danger threshold or more on average' },
-  { sample: '<span class="tree-dot danger-dot"></span>', meaning: 'Leads to a danger position (you): your first moves there lose your danger threshold or more on average' },
+  { sample: '<span class="tree-dot danger-dot"></span>', meaning: 'Leads to a danger position (Lichess): a Lichess move there loses the Lichess loss threshold or more' },
+  { sample: '<span class="tree-dot danger-dot"></span>', meaning: 'Leads to a danger position (you): in your last 10 tries there, a first move lost your danger threshold or more' },
   { sample: `<span class="bubble">${COMMENT_ICON_SVG}</span>`, meaning: 'A comment in your study (hover over it)' },
 ];
 const keySample = html => { const el = element('span', { class: 'key-sample-inner' }); el.innerHTML = html; return el; };
@@ -2845,8 +2837,8 @@ function squareTipLines(node, square) {
   const shares = errorShares(attemptsAt(node), correct.map(c => c.san));
   const errors = shares.map(([x]) => [x, x !== 'hint' && san.parseSan(pos, x)]).filter(([, mv]) => mv && to(mv))
     .map(([x, mv]) => { const d = delta(mv); return errorLabel(correct[0], x).replace(/ \(|$/, `${d ? ` · ${d}` : ''}$&`); });
-  // Your study's moves: "♘f3 · Δ0.0" (once the position has been tried; when it was last tested is in the
-  // Your expected loss tile, and Hint, only after an error since 20 November 2026, has no share).
+  // Your study's moves: "♘f3 · Δ0.0" (once the position has been tried; Hint, only after an error since
+  // 20 November 2026, has no share).
   const yours = accuracyAt(node) ? correct.filter(c => to(parseUci(c.uci))).map(c => [withFigurines(c.san), delta(parseUci(c.uci))].filter(Boolean).join(' · ')) : [];
   return [...yours, ...errors];
 }
@@ -2935,16 +2927,14 @@ function renderPositionTiles(node) {
   renderStatsTile(node);
   renderMastersTile(node);
   renderDangerTile(node);
-  renderLossTile(node);
 }
 
-// Your expected loss at one of your positions, from your last 10 tries there, each counted by its first
-// move (as the Recall view's arrows): the sum of each first move's share × how much it changes the
-// evaluation against the engine's best move (moveDelta). Hint works only after a move (since 20 November
-// 2026), so it costs nothing; older tries that began with it have no move to judge and are left out. null
-// with no tries; { pending: true } until every move's evaluation is known; else { loss (pawns, ≥ 0),
-// tries, moves: [{ label, share, delta }] } most often first.
-function yourExpectedLoss(node) {
+// Your first moves at one of your positions, from your last 10 tries there (as the Recall view's arrows),
+// each with its share of the tries and how much it changes the evaluation against the engine's best move
+// (moveDelta). Hint works only after a move (since 20 November 2026), so it costs nothing; older tries that
+// began with it have no move to judge and are left out. null with no tries; { pending: true } until every
+// move's evaluation is known; else { tries, moves: [{ label, share, delta }] } most often first.
+function yourFirstMoves(node) {
   const firsts = attemptsAt(node).map(a => a.tried[0]).filter(x => x && x !== 'hint' && x !== 'show');
   if (!firsts.length) return null;
   const moves = [];
@@ -2955,31 +2945,15 @@ function yourExpectedLoss(node) {
     moves.push({ label: withFigurines(x), share: firsts.filter(y => y === x).length / firsts.length, delta });
   }
   moves.sort((a, b) => b.share - a.share);
-  return { loss: moves.reduce((sum, m) => sum - m.share * m.delta, 0), tries: firsts.length, moves };
+  return { tries: firsts.length, moves };
 }
 
-// A move's change in evaluation, colored by its loss (in the Your expected loss and Danger position
-// tiles only, never for arrows or errors): green at Δ0.0 as shown, amber below the tile's danger threshold
-// (yours, or Lichess's), red at it or more, e.g. "Δ−1.2" in red.
+// A move's change in evaluation, colored by its loss (in the Danger position tiles only, never for arrows
+// or errors): green at Δ0.0 as shown, amber below the tile's threshold (your danger threshold, or the Lichess
+// loss threshold), red at it or more, e.g. "Δ−1.2" in red.
 function lossDelta(delta, level) {
   const lost = Math.round(-delta * 10) / 10;
   return element('span', { class: lost <= 0 ? 'loss-none' : lost < level ? 'loss-some' : 'loss-big' }, deltaText(delta));
-}
-
-// With Recall, under the comment, at one of your positions with tries: "Your expected loss", then (in
-// orange) "Danger position (you)" when it's your danger threshold or more (see isYourDangerPosition), e.g.
-// "Δ−0.4 (last 4 tries)", each first move with its share and colored Δ, e.g. "d4 50% · Δ−0.1", and last,
-// when it was last tested, e.g. "Last tested 3 days ago"; "Evaluating…" until it's known.
-function renderLossTile(node) {
-  const e = engineAvailable() && settings.review.view === 'errors' && yourMovesAt(node).length ? yourExpectedLoss(node) : null;
-  const last = e && lastTriedAt(node.key), days = last && daysAgo(last);
-  const danger = e && !e.pending && isYourDangerPosition(node, review.parsed.yourColor);
-  $('review-loss').replaceChildren(...!e ? [] : [element('h3', {}, 'Expected loss (you)'),
-    ...danger ? [element('p', { class: 'danger-line' }, 'Danger position (you)')] : [],
-    ...e.pending ? [element('p', { class: 'muted' }, 'Evaluating…')] : [
-      element('p', {}, `${deltaText(-e.loss)} (last ${plural(e.tries, 'try', 'tries')})`),
-      element('div', { class: 'loss-moves' }, e.moves.map(m => element('div', {}, `${m.label} ${percent(m.share)}% · `, lossDelta(m.delta, settings.yourDangerLevel)))),
-      ...last ? [element('p', { class: 'muted last-tested' }, days === 'Today' ? 'Last tested today' : `Last tested ${days} ago`)] : []]]);
 }
 
 // When your study's main move in the position on the board isn't a masters move (see isOffMastersPath):
@@ -2996,16 +2970,24 @@ function renderMastersTile(node) {
       : 'No move is played by masters 5% of the time or more'));
 }
 
-// Under the comment, when the position on the board is a danger position (see dangerAt), at either side's move:
-// "Danger position" (no "your" or "opponent's": the chapter may be practiced from either color; until
-// 19 November 2026 "· opponent's move" at the other side's move), its expected loss, and the Lichess moves
-// that drop 0.1 pawns or more (see dangerMoveTexts).
+// Under the comment, at a danger position (with an orange edge): with Lichess, a Danger position (Lichess)
+// (see dangerAt), at either side's move: "Danger position (Lichess)" (no "your" or "opponent's": the
+// chapter may be practiced from either color) and the Lichess moves that drop 0.1 pawns or more (see
+// dangerMoveTexts), those at the Lichess loss threshold or more in red. With Recall, a Danger position (you)
+// (see isYourDangerPosition; the user's decision, 30 November 2026, in place of the Expected loss tile):
+// "Danger position (you)", "Last 4 tries", and the first moves that lost your danger threshold or more, each
+// with its share of those tries, e.g. "♗xf7 25% · Δ−1.4".
 function renderDangerTile(node) {
-  const danger = showsMark('danger') && dangerAt(node.epd);
-  $('review-danger').replaceChildren(...danger ? [
+  const lichess = showsMark('danger') && dangerAt(node.epd);
+  const yours = !lichess && showsMark('yourDanger') && isYourDangerPosition(node, review.parsed.yourColor) && yourFirstMoves(node);
+  $('review-danger').replaceChildren(...lichess ? [
     element('h3', {}, 'Danger position (Lichess)'),
-    element('p', {}, `Expected loss (Lichess) ${deltaText(-danger.loss)}`),
-    element('div', { class: 'danger-moves' }, dangerMoveTexts(danger).map(([t, drop]) => element('div', {}, t, lossDelta(-drop, settings.lichessDangerLevel))))] : []);
+    element('div', { class: 'danger-moves' }, dangerMoveTexts(lichess).map(([t, drop]) => element('div', {}, t, lossDelta(-drop, settings.lichessLossLevel))))]
+    : yours ? [
+      element('h3', {}, 'Danger position (you)'),
+      element('p', { class: 'muted' }, `Last ${plural(yours.tries, 'try', 'tries')}`),
+      element('div', { class: 'danger-moves' }, yours.moves.filter(isYourLoss).map(m => element('div', {}, `${m.label} ${percent(m.share)}% · `, lossDelta(m.delta, settings.yourLossLevel))))]
+    : []);
 }
 
 // The Lichess moves that lose 0.1 pawns or more, most played first, each with its share and the pawns
@@ -3093,7 +3075,8 @@ document.addEventListener('keydown', e => {
 //
 // The priority is frequency × danger × weakness × due (frequency × danger × 6 when untried). (Until 20
 // November 2026 five sliders, one per part, raised each to a power from 0 to 6: the user removed them, the
-// drills now doing what turning Recall or Danger up did.)
+// drills now doing what turning Recall or Danger up did.) In the danger drills, frequency × severity × due
+// (frequency × 6 when untried; see DRILLS).
 const UNTRIED_NEED = 6;
 const DANGER_NEED = 2;
 const UNKNOWN_FREQUENCY = 0.6;
@@ -3147,24 +3130,40 @@ function itemAccuracy({ line, i }, mainOnly) {
 }
 
 // The drills (the user's decision, 20 November 2026): your positions flagged by a Position measure, from
-// move 1, each practiced once a round (see nextItem), in the order spaced repetition picks. Each: its label,
-// hover, and whether a position (node, your move there) is in it.
+// move 1, each practiced once a round (see nextItem), in the order spaced repetition picks (the danger
+// drills by severity in place of weakness). Each: its label, hover, whether a position (node, your move
+// there) is in it, and for the danger drills its severity (an item's).
 const DRILLS = {
   lowRecall: { label: 'Low recall', get title() { return `Below ${percent(settings.lowRecallLevel)}% recall`; },
     has: node => { const share = shareAt(node, false); return share != null && share < settings.lowRecallLevel - 1e-9; } },
-  dangerYou: { label: 'Danger (you)', title: 'Your first moves lose ≥ your danger threshold',
-    has: (node, own) => isYourDangerPosition(node, own) },
-  dangerLichess: { label: 'Danger (Lichess)', title: 'Lichess moves lose ≥ the Lichess danger threshold',
-    has: node => !!dangerAt(node.epd) },
-  refutations: { label: 'Refutations', title: "Refute opponents' Lichess moves losing ≥ the refutation threshold" },
+  dangerYou: { label: 'Danger (you)', title: 'A first move of yours lost ≥ your danger threshold',
+    has: (node, own) => isYourDangerPosition(node, own), severity: ({ line, i }) => yourSeverity(line.moves[i].parent) },
+  dangerLichess: { label: 'Danger (Lichess)', title: 'A Lichess move loses ≥ the Lichess loss threshold',
+    has: node => !!dangerAt(node.epd), severity: ({ line, i }) => lichessSeverity(line.moves[i].epdBefore) },
+  refutations: { label: 'Refutations', title: "Refute opponents' Lichess moves losing ≥ the Lichess loss threshold",
+    severity: ({ line, i }) => refutationSeverity(line.moves[i - 1]) },
 };
+// How much a danger drill's position matters (the user's decision, 30 November 2026): how often × how much, in
+// place of spaced repetition's weakness (see priorityOf). Danger (you): each first move in your last 10 tries
+// losing your danger threshold or more, its share of the tries × its loss, added up; Danger (Lichess): each
+// Lichess move losing the Lichess loss threshold or more, its share × its drop, added up; Refutations: the
+// refuted move's share × its drop. 0 while unknown.
+function yourSeverity(node) {
+  const e = yourFirstMoves(node);
+  return e && !e.pending ? e.moves.filter(isYourLoss).reduce((sum, m) => sum - m.share * m.delta, 0) : 0;
+}
+const lichessSeverity = epd => (lichessDropsAt(epd)?.moves ?? []).filter(isLichessLoss).reduce((sum, m) => sum + m.share * m.drop, 0);
+function refutationSeverity(move) {
+  const m = lichessDropsAt(move.epdBefore)?.moves.find(r => withoutCheckMarks(r.san) === withoutCheckMarks(move.san));
+  return m ? m.share * m.drop : 0;
+}
 const drillItems = drill => drill === 'refutations' ? withoutRare(refutationItems())
   : practiceItems('positions', { from: 1 }).filter(({ line, i }) => DRILLS[drill].has(line.moves[i].parent, line.yourColor));
 
 // The Refutations drill's positions (the user's decisions, 20 November 2026): at each position of the
 // chosen repertoire's chapters where it's the opponent's move (by each side practiced, from move 1), each
 // refutable move, a Lichess move (5% or more of 50 games or more) that drops the evaluation by the
-// refutation threshold or more against the engine's best (see expectedLossAt), gives the position after it.
+// Lichess loss threshold or more against the engine's best (see lichessDropsAt), gives the position after it.
 // Where your study has that move and answers it, the item is your study's position, as usual; where it's
 // silent, a line built for it (see silentRefutationLine), once the engine has evaluated the position.
 function refutationItems() {
@@ -3172,9 +3171,9 @@ function refutationItems() {
   for (const ch of tickedChapters()) for (const side of sidesOf(ch)) for (const line of chapterLines(ch, side)) {
     line.moves.forEach((m, k) => {
       if (m.color === side) return;
-      const before = m.parent, e = expectedLossAt(before.epd);
+      const before = m.parent, e = lichessDropsAt(before.epd);
       for (const r of e?.moves ?? []) {
-        if (r.drop < settings.refutationLevel - 1e-9) continue;
+        if (!isLichessLoss(r)) continue;
         const inStudy = before.children.find(c => withoutCheckMarks(c.san) === withoutCheckMarks(r.san));
         const key = inStudy ? inStudy.key : `${before.key}${before.parent ? ' ' : ''}${r.san}`;
         if (items.has(key + side)) continue;
@@ -3245,9 +3244,11 @@ function logReach({ line, i }) {
 }
 
 // Each item's facts and the parts of its priority: { item, accuracy, lastTested, games (the games
-// reaching it, for the Likely next table; null while its statistics haven't downloaded),
-// frequency, weakness, due, untried, danger }, with or without Main lines (mainOnly).
-function itemFacts(items, mainOnly = mainOnlyNow(), now = Date.now()) {
+// reaching it, for the Show lines / Show positions table; null while its statistics haven't downloaded),
+// frequency, weakness, due, untried, danger, and in a danger drill (drill: its key) severity }, with or
+// without Main lines (mainOnly).
+function itemFacts(items, mainOnly = mainOnlyNow(), drill = null) {
+  const now = Date.now(), severity = DRILLS[drill]?.severity;
   const reach = items.map(logReach);
   const least = Math.min(0, ...reach.filter(r => r != null && r > -Infinity));
   return items.map((item, k) => {
@@ -3261,14 +3262,17 @@ function itemFacts(items, mainOnly = mainOnlyNow(), now = Date.now()) {
       due: lastTested ? Math.min(3, Math.max(0.1, (now - lastTested) / DAY_MS / interval)) : 3,
       untried: accuracy == null,
       danger: itemDanger(item),
+      ...severity ? { severity: severity(item) } : {},
     };
   });
 }
 
-// Each item's priority, from its facts.
-const priorityOf = facts => facts.map(p => p.frequency * (p.danger ? DANGER_NEED : 1) * (p.untried ? UNTRIED_NEED : p.weakness * p.due));
+// Each item's priority, from its facts; in a danger drill, severity in place of weakness and danger (every
+// position there being one), untried ones still getting 6.
+const priorityOf = facts => facts.map(p => p.severity != null ? p.frequency * (p.untried ? UNTRIED_NEED : p.severity * p.due)
+  : p.frequency * (p.danger ? DANGER_NEED : 1) * (p.untried ? UNTRIED_NEED : p.weakness * p.due));
 
-const priorities = (items, mainOnly) => priorityOf(itemFacts(items, mainOnly));
+const priorities = (items, mainOnly, drill) => priorityOf(itemFacts(items, mainOnly, drill));
 
 // ---------- Practice: the board ----------
 
@@ -3402,7 +3406,7 @@ function choosePromotion(color) {
 
 // ---------- Practice: choosing what to practice ----------
 // The Practice page when nothing is in progress: the Practice tile (the repertoire), then the Lines tile (All
-// lines or Main lines) and the Positions tile (All or a drill), each with its counts, Likely next and Start
+// lines or Main lines) and the Positions tile (All or a drill), each with its counts, Show lines or Show positions and Start
 // practice. The choices are kept in settings.practice.
 // (Reverse sides, playing the opponent's moves unscored, went on 6 November 2026: a repertoire can have a
 // chapter played from both sides instead.)
@@ -3486,14 +3490,13 @@ const changePractice = change => { change(settings.practice); saveSettings(); re
 $('rare-select').addEventListener('change', e => changePractice(p => { p.rare = e.target.value; }));
 
 // The Positions tile's Thresholds (the user's decisions, 27 November 2026; a card on the Lichess page until
-// then; called Levels until 28 November 2026): the low recall threshold (see isLowRecall: 50%, 75%, 90% or 100%), your danger threshold and the Lichess
-// danger threshold (see isYourDangerPosition and dangerAt: 0.2 to 1.5 pawns; they depend on your level too),
-// the refutation threshold (see refutationItems: 0.5 to 3.0 pawns), and Exclude. A change applies at once,
+// then; called Levels until 28 November 2026): the low recall threshold (see isLowRecall: 50%, 75%, 90% or 100%), your danger
+// threshold (see isYourDangerPosition) and the Lichess loss threshold (see dangerAt and refutationItems; the Lichess
+// danger and refutation thresholds until 30 November 2026), each 0.25 to 2.0 pawns, and Exclude. A change applies at once,
 // the counts too. Closed at first; open or closed as you left it (settings.practice.levelsOpen).
 const LEVEL_SETTINGS = [['low-recall-level', 'lowRecallLevel', LOW_RECALL_LEVELS, x => `${percent(x)}%`],
-  ['your-danger-level', 'yourDangerLevel', DANGER_LEVELS, x => x.toFixed(1)],
-  ['lichess-danger-level', 'lichessDangerLevel', DANGER_LEVELS, x => x.toFixed(1)],
-  ['refutation-level', 'refutationLevel', REFUTATION_LEVELS, x => x.toFixed(1)]];
+  ['your-danger-level', 'yourLossLevel', LOSS_LEVELS, lossLevelText],
+  ['lichess-loss-level', 'lichessLossLevel', LOSS_LEVELS, lossLevelText]];
 for (const [id, key, levels, text] of LEVEL_SETTINGS) {
   $(id).replaceChildren(...levels.map(x => element('option', { value: String(x) }, text(x))));
   $(id).addEventListener('change', e => {
@@ -3518,12 +3521,12 @@ $('positions-start').addEventListener('click', () => {
   else startSession('positions', drillItems(chosen), null, { drill: chosen });
 });
 for (const kind of Object.keys(KINDS)) {
-  $(`show-${kind}-btn`).addEventListener('click', () => showProbabilities(kind)); // "Likely next", in its tile
+  $(`show-${kind}-btn`).addEventListener('click', () => showProbabilities(kind)); // "Show lines" / "Show positions", in its tile
 }
 
-// "Likely next" (each tile's link): the Likely next table, the 25 most likely to come up next
+// "Show lines" / "Show positions" (each tile's link): "Lines to test" or "Positions to test", the 25 most likely to come up next
 // with the current settings, the most likely first, and the rest together in a last row ("Other lines
-// to be tested (12)"), so the chances add up to 100%; over the Practice page, closed with ×, Esc or a
+// to test (12)"), so the chances add up to 100%; over the Practice page, closed with ×, Esc or a
 // click outside it.
 // Each row: the study and chapter, the position's name (a line's final position), how often it's
 // reached, its accuracy, when it was last tested, and its chance of coming up next. Hovering shows
@@ -3537,19 +3540,19 @@ function showProbabilities(kind) {
   const k = KINDS[kind], mainLinesOnly = mainOnlyFor(kind);
   const drill = kind === 'positions' && DRILLS[settings.practice.positions] ? settings.practice.positions : null;
   const items = drill ? drillItems(drill) : practiceItems(kind, { mainOnly: mainLinesOnly });
-  const facts = itemFacts(items, mainLinesOnly);
+  const facts = itemFacts(items, mainLinesOnly, drill);
   const chances = priorityOf(facts);
   const total = chances.reduce((sum, c) => sum + c, 0);
   const likely = facts.map((p, n) => ({ ...p, chance: total ? chances[n] / total : 0 }))
     .filter(r => r.chance > 0).sort((a, b) => b.chance - a.chance);
   const rows = likely.slice(0, PROBABILITY_ROWS), others = likely.slice(PROBABILITY_ROWS);
-  $('probabilities-title').textContent = `Likely next ${k.noun}s`;
+  $('probabilities-title').textContent = `${k.noun[0].toUpperCase()}${k.noun.slice(1)}s to test`;
   $('probabilities-settings').textContent = mainLinesOnly ? 'Main lines' : drill ? DRILLS[drill].label : ''; // the option chosen, if not All
   $('probabilities-columns').replaceChildren(...k.columns.map((text, n) => element('th', n ? { class: 'num' } : {}, text)));
   // The rest in one last row: what the rows shown leave of 100%, so the column adds up exactly.
   const shownPercent = rows.reduce((sum, r) => sum + Number(chanceText(r.chance).replace(/[<%]/g, '')), 0);
   $('probabilities-rows').replaceChildren(...rows.map(probabilityRow), ...others.length ? [element('tr', { class: 'muted' },
-    element('td', {}, `Other ${k.noun}s to be tested (${others.length})`), element('td'), element('td'), element('td'),
+    element('td', {}, `Other ${k.noun}s to test (${others.length})`), element('td'), element('td'), element('td'),
     element('td', { class: 'num' }, `${Math.max(0, 100 - shownPercent).toFixed(1)}%`))] : []);
   $('probabilities-note').textContent = rows.length ? '' : drill ? 'No positions' : practicable(kind).note;
   $('probabilities').classList.remove('hidden');
@@ -3607,7 +3610,7 @@ function nextItem() {
     Object.assign(session, { items, left: [...items] });
   }
   const pool = session.drill ? session.left : session.items; // a drill: each position once a round
-  const chances = priorities(pool, session.mainOnly);
+  const chances = priorities(pool, session.mainOnly, session.drill);
   const choices = pool.map((item, k) => ({ item, chance: chances[k] })).filter(c => c.item !== session.previous);
   const pick = session.previous = choices.length ? weightedPick(choices, c => c.chance).item : pool[0];
   if (session.drill) session.left.splice(session.left.indexOf(pick), 1);
@@ -4641,7 +4644,6 @@ function evaluated(epd) {
   if (currentScreen === 'studies' && review) {
     if (review.node.epd === epd) renderEvalBar(review.node);
     renderDangerTile(review.node);
-    renderLossTile(review.node);
   }
   showProgress();
 }
@@ -4749,7 +4751,6 @@ function renderLichessPage() {
   $('getting-started').classList.toggle('hidden', !welcomeReady);
   $('getting-started-ready').textContent = welcomeReady ? (library.studies.length === 1 ? 'Your study is ready.' : `Your ${library.studies.length} studies are ready.`) : '';
   renderGamesCard();
-  $('refutation-level').value = String(settings.refutationLevel);
   // Backup: once there are studies; nothing to save while Getting started shows.
   $('backup-card').classList.toggle('hidden', !library);
   $('backup-btn').disabled = welcomeReady;

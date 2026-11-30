@@ -531,6 +531,8 @@ The last selection is remembered between visits (stored in the browser, like the
 
 ### Refutable moves and refutation positions (called Punish moves until 20 November 2026; the Refutations drill built 20 November 2026)
 
+- **Built 30 November 2026 (the user's decision): the refutation threshold becomes the Lichess loss threshold**, shared with Danger position (Lichess) (see Position measures): 0.25 to 2.0 in steps of 0.25, default 1.0.
+
 - **Built 28 November 2026 (the user's decision): a refutation where your study is silent is the engine's best move or one of its best 3 within 0.2** (was 0.5; `REFUTATION_MARGIN`). Only where the study is silent (the user's decision): where your study has a reply, its moves are still the only right ones. Help's Definitions and Practice card say "within 0.2".
 
 - **The user's decision, 20 November 2026 (not built): "punish" is renamed, around "refutation"** (the user didn't like "punish"; "mistake" is kept for the study's marks). Proposed by Claude and accepted by the user:
@@ -658,6 +660,11 @@ The last selection is remembered between visits (stored in the browser, like the
 - (Lines used to be chosen from the ticked chapters, weighted by their weakest move's accuracy or by the "Opponent's moves" choice; that went with the Studies page's Start practice. The Lines and Positions pages then had their own buttons, "Practice these lines/positions" and "Practice all lines/positions", beside their tables; the user removed them once the Practice page's chooser and End practice did the same.)
 
 ### Practice page chooser
+
+- **Built 30 November 2026 (the user's decisions): two loss thresholds, and the danger drills ordered by severity.**
+  - **Thresholds** holds the low recall threshold, **your danger threshold** and the **Lichess loss threshold** (for Danger (Lichess) and Refutations), and Exclude (see Position measures).
+  - **Drill order:** a drill still plays each position once a round; what changes is the chance of coming next. In Danger (you), Danger (Lichess) and Refutations, **severity** (how often × how much) replaces spaced repetition's weakness and the ×2 for danger: Danger (you), each first move in your last 10 tries losing your danger threshold or more, its share of the tries × its loss, added up; Danger (Lichess), each Lichess move losing the Lichess loss threshold or more, its share × its drop, added up; Refutations, the refuted move's share × its drop. Still × the chance of reaching the position × how due it is. Low recall and spaced repetition (All) are unchanged, except that the ×2 follows the new Danger (Lichess) rule. *Claude's details, accepted by the user:* untried positions keep spaced repetition's 6 in place of severity × due; the Chance next column shows the new weighting with a drill chosen.
+  - *Claude's details (for the user to accept):* the rows read **Your danger: ≥ [1.0]** (hover "A first move of yours losing this much: Danger (you)") and **Lichess loss: ≥ [1.0]** (hover "A Lichess move losing this much: Danger (Lichess) and Refutations"); values show as 0.25, 0.5, 0.75, 1.0, 1.25…; the drills' hovers read "A first move of yours lost ≥ your danger threshold", "A Lichess move loses ≥ the Lichess loss threshold" and "Refute opponents' Lichess moves losing ≥ the Lichess loss threshold"; Help's Spaced repetition section gains "In Danger (you), Danger (Lichess) and Refutations, severity replaces weakness and danger: each losing move's share × its loss, added up." Code: `settings.yourLossLevel` (was `yourDangerLevel`) and `settings.lichessLossLevel` (replacing `lichessDangerLevel` and `refutationLevel`), `LOSS_LEVELS`, `lichessDropsAt` (was `expectedLossAt`), `yourFirstMoves` (was `yourExpectedLoss`), `yourSeverity`, `lichessSeverity`, `refutationSeverity`.
 
 - **Built 28 November 2026 (the user's decisions): Levels becomes Thresholds, and only ever says "Thresholds".** The Positions tile's opener reads **Thresholds ▸** (Levels said too little), and the terms follow: the **low recall threshold**, **your danger threshold**, the **Lichess danger threshold** and the **refutation threshold** (the hover hints, the Colors card, Help's "set under Thresholds on the Practice page", SPEC.md and CLAUDE.md). **The "(excluding rare)" note goes** (the user accepted that, with Thresholds closed, nothing but the counts shows Exclude is on). In the code the names stay (`lowRecallLevel`, `yourDangerLevel`, `lichessDangerLevel`, `refutationLevel`, `settings.practice.levelsOpen`, `LEVEL_SETTINGS`, the `levels-…` ids), so stored settings carry over. Below, "level" is the old name.
 
@@ -876,19 +883,23 @@ The last selection is remembered between visits (stored in the browser, like the
 
 The reference for what's worked out for a position (the user's name and decision, 20 November 2026): three measures, each with the flag it sets. Help may use the same table later.
 
+- **Built 30 November 2026 (the user's decisions): danger by a single move, not by expected loss.** Expected loss was hard to explain and to check; a single move losing a threshold is simpler, and matches Refutations (one rule from three sides: Lichess players at your move, you, Lichess players at your opponent's move).
+  - **Danger position (Lichess):** a Lichess move there (5% or more; the position needs 50 games) loses the **Lichess loss threshold** or more.
+  - **Danger position (you):** in your last 10 tries there, a first move lost **your danger threshold** or more. It stays one until that try is no longer among the last 10. Errors that lose less count only against repertoire recall (Low recall), so the two drills stay apart.
+  - **Expected loss (you)** and **Expected loss (Lichess)** go: their definitions, the Recall view's Expected loss tile and the number in the Danger tile.
+  - The Lichess loss threshold also replaces the refutation threshold (Danger (Lichess) and Refutations use one threshold); your danger threshold stays separate (the user's choice). Both: **0.25 to 2.0 in steps of 0.25, default 1.0** (were 0.2–1.5 by 0.1, default 0.5, and the refutation threshold 0.5–3.0 by 0.1, default 1.0). Saved values go back to 1.0 (beta): both are stored under new names (`yourLossLevel`, `lichessLossLevel`).
+
 | Measure | About | From | Judged by |
 |---|---|---|---|
 | **Repertoire recall** | you | your last 10 tries (first move) | right or wrong, with or without Main lines only |
 | **Low recall** ("weak recall" until 20 November 2026) | you | repertoire recall | recall below the low recall threshold (default 75%) |
-| **Expected loss (you)** (your expected loss until 28 November 2026) | you | your last 10 tries (first move) | each move's Δ against the engine's best |
-| **Danger position (you)** (Critical position until 25 November 2026) | you | your expected loss | at your danger threshold (default 0.5) or more |
-| **Expected loss (Lichess)** (Lichess expected loss until 28 November 2026) | the opening | Lichess moves (5% or more) | each move's Δ, weighted by how often it's played |
-| **Danger position (Lichess)** | the opening | Lichess expected loss | at the Lichess danger threshold (default 0.5) or more |
-| **Refutation position (Lichess)** | the opening | a refutable Lichess move (5% or more) before it | its Δ at the refutation threshold (default 1 pawn) or more |
+| **Danger position (you)** (Critical position until 25 November 2026) | you | your last 10 tries (first move) | a first move's Δ at your danger threshold (default 1.0) or more |
+| **Danger position (Lichess)** | the opening | Lichess moves (5% or more) | a move's Δ at the Lichess loss threshold (default 1.0) or more |
+| **Refutation position (Lichess)** | the opening | a refutable Lichess move (5% or more) before it | its Δ at the Lichess loss threshold (default 1.0) or more |
 | **Rarely reached** | the opening | the chance opponents lead you there: the shares of their moves on the way, multiplied | below 1 game in 100 (1%) |
 | **Very rarely reached** | the opening | the same chance | below 1 game in 1,000 (0.1%) |
 
-The low recall, danger and refutation thresholds are the user's settings, under Thresholds (Levels until 28 November 2026) in the Practice page's Positions tile (until 27 November, one danger level on the Lichess page, and a fixed 75%); the rarely reached levels are fixed (see Practice page chooser). All are built.
+The low recall threshold, your danger threshold and the Lichess loss threshold (two danger thresholds and a refutation threshold until 30 November 2026) are the user's settings, under Thresholds (Levels until 28 November 2026) in the Practice page's Positions tile (until 27 November, one danger level on the Lichess page, and a fixed 75%); the rarely reached levels are fixed (see Practice page chooser). All are built.
 
 ## Naming positions
 
@@ -939,6 +950,8 @@ Lines are shown with the user's moves highlighted by score (see Progress trackin
 - "Clear token" (first "Clear stored token") and "Clear stored key" on the Options page don't ask for confirmation, since the token or key can simply be pasted back in; Restore backup does.
 
 ## Test probabilities
+
+- **Built 30 November 2026 (the user's decisions): "Likely next" becomes "Show lines" / "Show positions"**, in the Lines and Positions tiles; the table's title **"Lines to test"** / **"Positions to test"**, and its last row **"Other lines to test (12)"** (was "to be tested"; "to test" is cleaner, the user's choice). The Chance next column says how it works. Help's Chance next definition ("In the Show lines and Show positions tables: …"), Practice page card and hover board line follow; code names stay.
 
 - **Built 20 November 2026 (the user's decision): "What comes next" becomes "Likely next"** (the picks are random, weighted, not an order), and the table's title follows: **"Likely next lines"** or **"Likely next positions"** instead of "Test probabilities". The "Chance next" column stays. (Proposed by Claude and accepted by the user.) Help likewise; code names (`probabilities`, `showProbabilities`) stay.
 - **Built 20 November 2026 (the user's decision): clicking a row opens it on the Studies page.** A position's row opens its chapter at that position; a line's row at its last position (proposed by Claude, the user's choice over the start), so the whole line shows in the move tree (Home or ← go back to the start). (Proposed by Claude and accepted by the user:) the table closes and the Studies page opens, as the board icon by a study's name does during practice; the hover board stays as a preview; the chapter opens from the side the line or position is practiced from (*as built:* it opens in the chapter's main orientation, as the board icon during practice does; the Studies page has no other-side view yet); the "Other lines to be tested" row isn't clickable. *Claude's details, accepted by the user, 20 November 2026:* rows show a pointer and a hover "Open on the Studies page".
@@ -995,6 +1008,9 @@ A page, **Positions**, listing the user's most common weak positions (built at t
   - If nothing matches, the table is empty and a note says "No positions you've tried have accuracy 70% or lower."
 
 ## Help page
+
+- **Built 30 November 2026 (the user's decisions): danger by a single move** (see Position measures). **Danger position (Lichess)** "A Lichess move here loses the Lichess loss threshold or more (default 1.0; set under Thresholds on the Practice page; the position needs 50 games)"; **Danger position (you)** "In your last 10 tries here, a first move that lost your danger threshold or more (default 1.0; …)"; **Refutations** uses the Lichess loss threshold; the Practice page card's Thresholds line names the three thresholds; the Studies page card's tiles say "with Recall, **Danger position (you)**". The **Losses** category goes with Expected loss (you) and (Lichess). *Claude's details (for the user to accept):* **Δ** stands alone, placed after Chance next (sorted as "delta"); Danger position (Lichess) keeps "the position needs 50 games" from the old Expected loss (Lichess); the Colors card's danger dots read "a Lichess move there loses the Lichess loss threshold or more" and "in your last 10 tries there, a first move lost your danger threshold or more".
+- **Built 30 November 2026 (the user's decision): the Danger position (you) tile**, with Recall, only at a danger position (you), in place of the Expected loss tile: "Danger position (you)", then each first move from your last 10 tries that lost your danger threshold or more, with its share and its Δ in red, e.g. "♗xf7 25% · Δ−1.4", mirroring the Danger position (Lichess) tile (which loses its "Expected loss (Lichess) Δ…" line). *Claude's details (for the user to accept):* a muted line "Last 4 tries" between them, saying what the shares are of; no "Last tested" line (it was in the Expected loss tile); it uses the Lichess tile's orange edge and place.
 
 - **Built 28 November 2026, evening (the user's decisions): Definitions tidied, "selected ratings", "Lichess token".**
   - **Definitions:** no Term | Meaning header (obvious); the terms all line up at the left and the gray category names are indented (16px) instead; **Losses** is Expected loss (Lichess), Expected loss (you), Δ; **Moves** is in the user's order, not alphabetical: Main move, Alternative move, Lichess move, Masters move, Error, Mistake; **Main line** "A line of main moves only, for both sides"; **Last tested** removed (obvious; the Spaced repetition section still says a line counts as tested only when played through from move 1). No Thresholds definition (the Practice page card explains it, and each definition says where its threshold is set).
