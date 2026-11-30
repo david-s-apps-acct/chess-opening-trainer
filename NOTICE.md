@@ -42,4 +42,11 @@ The app's icon is the knight (♞) from Noto Sans Symbols 2, in white on the app
 
 Move statistics come from the [Lichess Opening Explorer](https://lichess.org/api#tag/Opening-Explorer).
 
+Hosted with the app, in the `data` folder (built by `tools/build_bundle.py`):
+
+| Part | Source | License |
+|---|---|---|
+| Opening names (`openings.json`) | Lichess's [chess-openings](https://github.com/lichess-org/chess-openings) | CC0 |
+| Masters statistics of common positions (`bundle.json`) | The [Lichess Opening Explorer](https://lichess.org/api#tag/Opening-Explorer) | — |
+
 This app is not affiliated with or endorsed by Lichess.org.

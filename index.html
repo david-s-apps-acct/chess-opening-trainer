@@ -928,7 +928,7 @@
         <h2>About</h2>
         <p><b>Chess Opening Trainer by David Sharman</b> · © 2026</p>
         <p class="muted"><a href="https://github.com/david-s-apps-acct/chess-opening-trainer" target="_blank" rel="noopener">Source code</a> under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0-or-later</a>, with an attribution term (see NOTICE.md). Not affiliated with Lichess.org.</p>
-        <p class="muted">Credits: the board and chess rules use Lichess's chessground and chessops libraries (GPL-3.0-or-later); move sounds are Lichess's "SFX" sounds by Enigmahack (AGPL-3.0-or-later); evaluations are by Stockfish 19 lite, in Nathan Rugg's stockfish.js build (GPL-3.0); fonts are Noto Sans (OFL-1.1); move statistics come from the Lichess Opening Explorer.</p>
+        <p class="muted">Credits: the board and chess rules use Lichess's chessground and chessops libraries (GPL-3.0-or-later); move sounds are Lichess's "SFX" sounds by Enigmahack (AGPL-3.0-or-later); evaluations are by Stockfish 19 lite, in Nathan Rugg's stockfish.js build (GPL-3.0); fonts are Noto Sans (OFL-1.1); move statistics come from the Lichess Opening Explorer; opening names are Lichess's chess-openings (CC0).</p>
       </div>
     </div>
   </section>
@@ -1758,9 +1758,9 @@ const yourMoveIndexes = line => line.moves.flatMap((m, i) => m.color === line.yo
 // fallback).
 const NAME_TAIL_PLIES = 6;
 function positionName(line, i) {
-  let name = lichessGamesAt(line.root.epd)?.opening?.name, since = 0; // since: the first move after it
+  let name = openingAt(line.root.epd)?.name, since = 0; // since: the first move after it
   line.moves.slice(0, i).forEach((m, k) => {
-    const n = lichessGamesAt(m.epd)?.opening?.name;
+    const n = openingAt(m.epd)?.name;
     if (n) { name = n; since = k + 1; }
   });
   since = Math.min(since, Math.max(0, i - 1)); // always list at least the last move played
@@ -1770,14 +1770,28 @@ function positionName(line, i) {
   return [name, moves && (cut ? '… ' : '') + moves].filter(Boolean).join(', ') || 'Starting position';
 }
 
+// Opening names (the user's decision, 30 November 2026): Lichess's opening list (chess-openings, CC0), bundled
+// with the app as data/openings.json ([eco, name, moves, epd] for each named line; see tools/build_bundle.py):
+// epd -> { eco, name }. Loaded each time the app opens (the service worker keeps it), but not from disk; then,
+// and for a position the list doesn't name, the move statistics' name (the same list, as Lichess sends it).
+const OPENINGS_FILE = 'data/openings.json?built=2026-11-30'; // a new list: a new date (the service worker keeps each)
+let openings = new Map();
+async function loadOpenings() {
+  if (location.protocol === 'file:') return;
+  try { openings = new Map((await (await fetch(OPENINGS_FILE)).json()).map(([eco, name, , epd]) => [epd, { eco, name }])); }
+  catch (e) { console.warn('Opening names not loaded', e); }
+}
+const openingAt = epd => openings.get(epd) ?? lichessGamesAt(epd)?.opening;
+
 // A position's opening: the Lichess opening name of the last named position on the way to it, with its ECO
 // code, e.g. "Sicilian Defense: Najdorf Variation (B90)", without the moves since (they're in the move
 // tree or the move list). On the Studies page and in the practice heading. "Starting position" at the
-// start; before the move statistics have downloaded (no names yet), the moves, as positionName.
+// start; with no name on the way (none in the opening list, from disk before the statistics have
+// downloaded), the moves, as positionName.
 function openingNameAt(line, i) {
   if (i === 0) return 'Starting position';
-  let opening = lichessGamesAt(line.root.epd)?.opening;
-  for (const m of line.moves.slice(0, i)) opening = lichessGamesAt(m.epd)?.opening ?? opening;
+  let opening = openingAt(line.root.epd);
+  for (const m of line.moves.slice(0, i)) opening = openingAt(m.epd) ?? opening;
   return opening?.name ? opening.name + (opening.eco ? ` (${opening.eco})` : '') : positionName(line, i);
 }
 
@@ -4260,6 +4274,32 @@ window.addEventListener('scroll', hideHoverBoard, { passive: true });
 // Asked while they run (e.g. after the games were changed), they run again once they've stopped.
 let downloadsRunning = false, downloadsAgain = false;
 
+// The bundled data (the user's decisions, 30 November 2026; see SPEC.md, Bundled data, and tools/build_bundle.py):
+// the 2,000 most common positions in Lichess games, each with its masters statistics and a Stockfish
+// evaluation, built about once a year (built: its date; null until the first is built). Put into the saved
+// statistics and evaluations once per build (cot.bundle: the build last put in), as a merged backup is: what's
+// saved stays where it's newer than the build. Not from disk. A new build: a new date here, and sw.js's VERSION.
+const BUNDLE = { file: 'data/bundle.json', built: '2026-11-30' };
+async function loadBundle() {
+  if (!BUNDLE.built || location.protocol === 'file:' || store.get('bundle') === BUNDLE.built) return;
+  try { if (await useBundle(await (await fetch(`${BUNDLE.file}?built=${BUNDLE.built}`)).json())) store.set('bundle', BUNDLE.built); }
+  catch (e) { console.warn('Bundled data not loaded', e); }
+}
+// A bundle ({ built, at, positions: [{ moves, epd, masters, eval }] }) put into the saved statistics and
+// evaluations; false if they can't be saved. Its evaluations (Stockfish 19, full network, depth 20, on the
+// build's computer) are kept as the engine's own (its v), with their engine's name; each dated by the build (at).
+async function useBundle(b) {
+  const moveStats = {}, evals = {};
+  for (const p of b.positions) {
+    if (p.masters) moveStats[p.epd] = { masters: { ...p.masters, at: b.at } };
+    if (p.eval) evals[p.epd] = { ...p.eval, v: ENGINE.v, at: b.at };
+  }
+  mergeMoveStats({ moveStats });
+  mergeEvals({ evals });
+  const epds = b.positions.map(p => p.epd);
+  return await saveMoveStats(epds) && await saveEvals(epds);
+}
+
 async function startDownloads() {
   startEvaluations(); // the engine's evaluations too, alongside (they don't need Lichess)
   if (downloadsRunning) { downloadsAgain = true; return; }
@@ -5180,6 +5220,7 @@ async function init() {
     useChosenPreset();
   }
   catch (e) { console.warn('IndexedDB read failed', e); }
+  await Promise.all([loadOpenings(), loadBundle()]); // the bundled data (see BUNDLE)
   updateSoundButton(); // the bell shows the saved setting
   // Back from logging in with Lichess (if that failed, the Lichess page says why).
   const loggedIn = await finishLogIn();

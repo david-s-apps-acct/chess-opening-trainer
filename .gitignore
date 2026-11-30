@@ -5,3 +5,10 @@ opening-trainer-backup-*.json
 *.pgn
 trainer.html
 download-test.html
+
+# The bundle script's Python environment, and its partial progress
+tools/.venv/
+data/bundle.partial.json
+# Backups (the app names them trainer-…)
+trainer-*.json
+__pycache__/

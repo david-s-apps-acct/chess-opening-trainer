@@ -65,7 +65,7 @@ export const app = {
   endSession() { endPractice(); },
   onYourMove, downloadExplorer, allStudyPositions, fetchStudies, syncStudies, explorerPace,
   setToken(t) { token = t; },
-  openingNameAt,
+  openingNameAt, useBundle, setOpenings(m) { openings = m; },
   get session() { return session; },
   restoreQuestion, chooseDefaultGames, ratingText, reviewArrows, squareTipLines, parseChapter, refreshPage,
   get token() { return token; },
@@ -331,6 +331,13 @@ function run(app) {
   check('opening name (Studies page, practice heading): the opening and ECO only; the start; the moves until statistics download',
     [app.openingNameAt(italian[0], 0), app.openingNameAt(italian[0], 2), app.openingNameAt(italian[0], 4), (app.setMoveStats({}), app.openingNameAt(italian[0], 2))],
     ['Starting position', "King's Pawn Game (C20)", "King's Pawn Game (C20)", '1. e4 e5']);
+  app.setMoveStats(structuredClone(POSITIONS));
+  // The bundled opening names (data/openings.json) come first, and need no statistics.
+  app.setOpenings(new Map([[italian[0].moves[1].epd, { eco: 'C99', name: 'Bundled Name' }]]));
+  check('opening names: the bundled list first, with or without statistics',
+    [app.openingNameAt(italian[0], 2), app.positionName(italian[0], 4), (app.setMoveStats({}), app.openingNameAt(italian[0], 4))],
+    ['Bundled Name (C99)', 'Bundled Name, 2. ♘f3 ♘c6', 'Bundled Name (C99)']);
+  app.setOpenings(new Map());
   app.setMoveStats(structuredClone(POSITIONS));
 
   // Study export parsing
@@ -1615,8 +1622,41 @@ function runPresets(app) {
   app.setSelection([B]);
 }
 
+// The bundled data: put in as a merged backup is (the newer copy kept; evaluations as the engine's own);
+// and the files in data/ (fetched for real): each position's EPD is the one chessops reaches by its moves.
+async function runBundle(app) {
+  const masters = n => ({ white: n, draws: 0, black: 0, moves: [] });
+  app.setMoveStats({ X: { masters: { ...masters(1), at: 5 } }, Y: { masters: { ...masters(2), at: 9e15 }, lichess: { white: 7 } } });
+  app.setEvals({});
+  await app.useBundle({ built: '2026-11-30', at: 1000, positions: [
+    { moves: 'e2e4', epd: 'X', masters: masters(10), eval: { depth: 20, lines: [{ cp: 20, pv: 'e7e5' }], engine: 'Stockfish 19' } },
+    { moves: 'd2d4', epd: 'Y', masters: masters(20), eval: null },
+    { moves: 'c2c4', epd: 'Z', masters: null, eval: null }] });
+  check('bundle: masters statistics newer than what\'s saved replace it, older don\'t; evaluations as the engine\'s own',
+    [app.moveStats.X.masters, app.moveStats.Y.masters.white, app.moveStats.Y.lichess.white, 'Z' in app.moveStats, app.evals.X, Object.keys(app.evals)],
+    [{ ...masters(10), at: 1000 }, 2, 7, false, { depth: 20, lines: [{ cp: 20, pv: 'e7e5' }], engine: 'Stockfish 19', v: app.ENGINE.v, at: 1000 }, ['X']]);
+  app.setMoveStats(structuredClone(POSITIONS)); app.setEvals({});
+
+  const { san, parseUci, fen, variant } = await import('https://cdn.jsdelivr.net/npm/chessops@0.15.1/+esm');
+  const reached = (moves, parse) => {
+    let pos = variant.setupPosition('chess', fen.parseFen(fen.INITIAL_FEN).unwrap()).unwrap();
+    for (const m of moves ? moves.split(' ') : []) { pos = pos.clone(); pos.play(parse(pos, m)); }
+    return fen.makeFen(pos.toSetup()).split(' ').slice(0, 4).join(' ');
+  };
+  const openings = await (await realFetch('data/openings.json', { cache: 'no-store' })).json();
+  const wrong = openings.filter(([, , moves, epd]) => reached(moves, (pos, m) => san.parseSan(pos, m)) !== epd);
+  check('data/openings.json: thousands of named lines, each at the position its moves reach', [openings.length > 3000, wrong.slice(0, 3)], [true, []]);
+  const res = await realFetch('data/bundle.json', { cache: 'no-store' });
+  if (res.ok) { // once built
+    const b = await res.json();
+    const off = b.positions.filter(p => reached(p.moves, (pos, m) => variant.normalizeMove(pos, parseUci(m))) !== p.epd);
+    check('data/bundle.json: its date, and each position at the one its moves reach', [/^\d{4}-\d\d-\d\d$/.test(b.built), b.positions.length, off.slice(0, 3)], [true, 2000, []]);
+  }
+}
+
 // ---------- Report ----------
 
+const realFetch = window.fetch.bind(window); // before the tests switch it off
 try {
   const app = await loadApp();
   run(app);
@@ -1624,6 +1664,7 @@ try {
   await runPractice(app);
   runPresets(app);
   await runLichessPage(app);
+  await runBundle(app);
 } catch (e) {
   results.push({ name: 'loading or running the tests', ok: false, detail: e.stack || String(e) });
 }
