@@ -1,0 +1,318 @@
+"""Part 2 of the process (SPEC.md, Opening studies): brings each chapter of a study to the model study's moves and
+positions, keeping the user's main moves, and lists every change for the user's decisions.
+
+  tools/.venv/bin/python -I tools/studies/model_part2.py jxlUhfFU
+Writes pgn/<studyId>.part2/<chapter>.pgn (the proposed chapter) and changes.json (the changes, for the report).
+
+Data: Stockfish (depth 20 for the study side's moves and quiet positions, 14 for loss checks), masters statistics,
+and Lichess statistics at the user's setting (1200-1800, blitz and rapid), fetched with the study token from the
+Keychain; saved, dated, in pgn/ (engine-cache.json, masters-cache.json, lichess-cache.json; see common.py).
+"""
+import copy, io, json, os, shutil, ssl, subprocess, sys, time, urllib.error, urllib.request
+import certifi, chess, chess.engine, chess.pgn
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lichess_api as L
+from common import DATA as HERE, OPENINGS, Cache
+STUDY = sys.argv[1]
+OUTDIR = os.path.join(HERE, STUDY + '.part2'); os.makedirs(OUTDIR, exist_ok=True)
+TLS = ssl.create_default_context(cafile=certifi.where())
+RATINGS, SPEEDS = '1200,1400,1600,1800', 'blitz,rapid'
+DEPTH = 20
+SOUND, MISTAKE, BLUNDER, ALT_GAP, FORCING = 0.5, 1.0, 2.0, 0.2, 0.5
+MASTERS_SHARE, MASTERS_MIN, LICHESS_SHARE, REACH = 0.10, 20, 0.05, 0.01
+MIN_MAIN, MIN_SIDE, MAX_MOVE = 10, 6, 20
+
+masters_cache, lichess_cache = Cache('masters-cache.json'), Cache('lichess-cache.json')
+token = subprocess.run(['security', 'find-generic-password', '-a', 'catonboard', '-s', 'lichess-study-write', '-w'],
+                       capture_output=True, text=True, check=True).stdout.strip()
+last = [0.0]
+
+def fetch(url, auth):
+    while True:
+        wait = last[0] + 2.0 - time.time()
+        if wait > 0: time.sleep(wait)
+        last[0] = time.time()
+        headers = {'User-Agent': 'chess-opening-trainer-studies'}
+        if auth: headers['Authorization'] = f'Bearer {token}'
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30, context=TLS) as r: return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code != 429: raise
+            print('Lichess asked to slow down: waiting a minute', flush=True); time.sleep(61)
+
+def play(board): return ','.join(m.uci() for m in board.move_stack)
+def masters(board):
+    k = board.epd(); v = masters_cache.get(k)
+    if v is None:
+        v = masters_cache.put(k, fetch('https://explorer.lichess.org/masters?topGames=0&moves=12&play=' + play(board), False)); stats['lookups'] += 1
+    return v
+def lichess(board):
+    k = board.epd(); v = lichess_cache.get(k)
+    if v is None:
+        v = lichess_cache.put(k, fetch(f'https://explorer.lichess.org/lichess?variant=standard&speeds={SPEEDS}&ratings={RATINGS}&moves=15&topGames=0&recentGames=0&play=' + play(board), True))
+        stats['lookups'] += 1
+    return v
+
+tot = lambda m: m['white'] + m['draws'] + m['black']
+def std(board, uci):
+    m = chess.Move.from_uci(uci)
+    if board.piece_type_at(m.from_square) == chess.KING and board.piece_type_at(m.to_square) == chess.ROOK and board.color_at(m.to_square) == board.turn:
+        return chess.Move(m.from_square, chess.square(6 if chess.square_file(m.to_square) == 7 else 2, chess.square_rank(m.from_square)))
+    return m
+def shares(board, stats):
+    """[(move, share, games)], most played first."""
+    if not stats or not stats.get('moves'): return [], 0
+    T = sum(tot(m) for m in stats['moves']) or 1
+    out = []
+    for m in stats['moves']:
+        try: out.append((std(board, m['uci']), tot(m) / T, tot(m)))
+        except Exception: pass
+    return out, T
+
+engine = chess.engine.SimpleEngine.popen_uci(shutil.which('stockfish'))
+engine.configure({'Threads': max(1, (os.cpu_count() or 2) - 2), 'Hash': 512})
+engine_cache = Cache('engine-cache.json', engine=engine.id.get('name', 'Stockfish'), save_every=5)
+LOSS_DEPTH = 14  # the user's decision: club-level errors show within a few moves, and the thresholds are large
+TIME_CAP = {DEPTH: 4.0, LOSS_DEPTH: 1.0}  # seconds: winning positions can take far longer to reach the depth
+stats = {'analyses': 0, 'lookups': 0, 'saved': 0}
+def _save_engine(force=False): engine_cache.save()
+def _store(board, depth, n, key):
+    info = engine.analyse(board, chess.engine.Limit(depth=depth, time=TIME_CAP[depth]), multipv=n)
+    v = engine_cache.put(key, [(i['pv'][0].uci(), i['score'].relative.score(mate_score=1000) / 100, ' '.join(m.uci() for m in i['pv'][:10])) for i in info if i.get('pv')])
+    stats['analyses'] += 1
+    if stats['analyses'] % 50 == 0: progress()
+    return v
+def ev(board, n=3):
+    """[(move uci, eval for the side to move, pv uci)], best first: one depth-20 analysis with the best 3 moves per
+    position, reused for every question about it (older single- or two-line analyses are used where enough)."""
+    f = board.fen()
+    for k in ['|3'] + (['|2'] if n <= 2 else []) + (['|1'] if n == 1 else []):
+        v = engine_cache.get(f + k)
+        if v is not None: return v
+    return _store(board, DEPTH, 3, f + '|3')
+def value(board):
+    """The evaluation for the side to move: any saved analysis, or a quicker one at LOSS_DEPTH."""
+    if board.is_checkmate(): return -10.0
+    if board.is_game_over(): return 0.0
+    f = board.fen()
+    for k in ('|3', '|2', '|1', '|v18', '|v14'):
+        v = engine_cache.get(f + k)
+        if v is not None: return v[0][1]
+    return _store(board, LOSS_DEPTH, 1, f + '|v14')[0][1]
+current = {'chapter': '', 'line': ''}
+def progress():
+    print(f"  {current['chapter']}: at {current['line'][-60:]} | {stats['analyses']} new analyses, {stats['lookups']} new lookups", flush=True)
+def loss(board, move):
+    b = board.copy(); b.push(move)
+    return max(0.0, round(value(board) - (-value(b)), 2))
+
+def san_line(board): return chess.Board().variation_san(board.move_stack) if board.move_stack else '(start)'
+def add_arrow(node, color, frm, to):
+    arrows = list(node.arrows())
+    if any((a.tail, a.head) == (frm, to) for a in arrows): return  # already drawn (e.g. by the user)
+    node.set_arrows(arrows + [chess.svg.Arrow(frm, to, color=color)])
+import chess.svg
+
+changes = []
+KEEP = set(json.load(open(os.path.join(OUTDIR, 'keep.json')))) if os.path.exists(os.path.join(OUTDIR, 'keep.json')) else set()  # the user's vetoes: 'line move'
+def note(chapter, kind, line, move, detail=''):
+    changes.append({'chapter': chapter, 'kind': kind, 'line': line, 'move': move, 'detail': detail})
+
+def only_move_next(board):
+    """After the opponent's best reply, does the study side have an only move?"""
+    if board.is_game_over(): return False
+    b = board.copy(); b.push(chess.Move.from_uci(ev(board, 1)[0][0]))
+    if b.is_game_over(): return False
+    o = ev(b, 2)
+    return len(o) > 1 and o[0][1] - o[1][1] >= FORCING
+
+def mistake_nag(l): return chess.pgn.NAG_BLUNDER if l >= BLUNDER else chess.pgn.NAG_MISTAKE
+
+def refutation(node, board, chapter, side):
+    """After a mistake (node, position board): the punishing reply marked !, with a green arrow on the mistake; more
+    moves only while the punishing side keeps having an only move (at most 3 of its moves); ends on its move."""
+    b = board.copy()
+    for k in range(3):
+        if b.is_game_over(): return
+        best = chess.Move.from_uci(ev(b, 1)[0][0])
+        if k == 0: add_arrow(node, 'green', best.from_square, best.to_square)
+        node = node.add_variation(best)
+        if k == 0: node.nags.add(chess.pgn.NAG_GOOD_MOVE)
+        b.push(best)
+        if k == 2 or b.is_game_over() or not only_move_next(b): return
+        reply = chess.Move.from_uci(ev(b, 1)[0][0]); node = node.add_variation(reply); b.push(reply)
+
+SCOPE = {'start': 0, 'entry': 0}  # plies: where the study's opening starts, and the move entering this chapter
+def in_study(p): return p + 1 >= SCOPE['start']   # the move at ply index p is within the study's opening
+def in_chapter(p): return p + 1 > SCOPE['entry']  # past the chapter's entry move: the full rules apply
+
+def build(chapter, side, src, dst, board, reach, main, user):
+    """src: the user's node (or None past its end); dst: the new node. Recurses over the position after dst."""
+    move_no = board.fullmove_number
+    current['chapter'], current['line'] = chapter, san_line(board)
+    if board.is_game_over(): return
+    p = len(board.move_stack)
+    if not in_study(p) or (board.turn != side and not in_chapter(p)):
+        # Outside the study's opening, or White's moves up to this chapter's entry: the user's moves only (other
+        # openings and other chapters aren't this chapter's business); club mistakes are still shown within the study.
+        shared = {mv: s_ for mv, s_, n in shares(board, lichess(board))[0]} if board.turn != side else {}
+        for i, c in enumerate(src.variations if src is not None else []):
+            node = dst.add_variation(c.move); node.comment, node.nags = c.comment, set(c.nags); node.set_arrows(c.arrows())
+            r = reach * shared.get(c.move, 0) if board.turn != side else reach  # the opponent's moves count toward rarity from move 1
+            board.push(c.move); build(chapter, side, c, node, board, r, main and i == 0, user); board.pop()
+        if in_study(p) and board.turn != side:
+            lst, lT = shares(board, lichess(board)); reds = 0
+            for mv, s_, n in lst:
+                if s_ < LICHESS_SHARE or any(c.move == mv for c in dst.variations): continue
+                l = loss(board, mv)
+                if l >= MISTAKE:
+                    m = dst.add_variation(mv); m.nags = {mistake_nag(l)}
+                    if reds < 2 and dst.parent is not None: add_arrow(dst, 'red', mv.from_square, mv.to_square); reds += 1
+                    b = board.copy(); b.push(mv); refutation(m, b, chapter, side)
+                    note(chapter, 'mistake', san_line(board), board.san(mv), f'common mistake ({s_:.0%} of your level, loses {l})')
+        return
+    if board.turn == side:
+        kids = list(src.variations) if src is not None else []
+        if kids:
+            mainmove = kids[0].move
+        else:
+            mst, mT = shares(board, masters(board))
+            best = chess.Move.from_uci(ev(board, 1)[0][0])
+            mainmove = mst[0][0] if mT >= MASTERS_MIN and mst and loss(board, mst[0][0]) < SOUND else best
+            note(chapter, 'add', san_line(board), board.san(mainmove), 'main move (extending the line)')
+        l = loss(board, mainmove)
+        if l >= SOUND: note(chapter, 'decide', san_line(board), board.san(mainmove), f'your main move loses {l}: replace?')
+        node = dst.add_variation(mainmove)
+        if kids: node.comment, node.nags = kids[0].comment, set(kids[0].nags); [node.set_arrows(kids[0].arrows())]
+        lst, lT = shares(board, lichess(board))
+        mst, mT = shares(board, masters(board))
+        done = {mainmove}
+        # The user's alternatives: sound -> one move; a common mistake -> mistake branch; otherwise deleted.
+        for c in kids[1:]:
+            done.add(c.move); l = loss(board, c.move); s = next((x[1] for x in lst if x[0] == c.move), 0)
+            if s >= LICHESS_SHARE and l >= MISTAKE:
+                n = dst.add_variation(c.move); n.comment = c.comment; n.nags = {mistake_nag(l)}
+                if dst.parent is not None: add_arrow(dst, 'red', c.move.from_square, c.move.to_square)
+                b = board.copy(); b.push(c.move); refutation(n, b, chapter, side)
+                if mistake_nag(l) not in c.nags:
+                    note(chapter, 'mistake-format', san_line(board), board.san(c.move), f'your own mistake ({s:.0%}, loses {l}): mistake branch')
+            elif l < SOUND:
+                n = dst.add_variation(c.move); n.comment = c.comment
+                if c.variations: note(chapter, 'trim', san_line(board), board.san(c.move), f'sound alternative (loses {l}): kept as one move')
+            else:
+                note(chapter, 'delete', san_line(board), board.san(c.move), f'your alternative loses {l}, not a common mistake')
+        # New one-move alternatives: within 0.2 of best and played in 10%+ of master games (at most 2).
+        if mT >= MASTERS_MIN:
+            best_v = value(board); alts = 0
+            for mv, s, n in mst:
+                if mv in done or s < MASTERS_SHARE or alts >= 2: continue
+                if loss(board, mv) <= ALT_GAP:
+                    dst.add_variation(mv); done.add(mv); alts += 1
+                    note(chapter, 'add', san_line(board), board.san(mv), f'one-move alternative ({s:.0%} of master games)')
+        # The study side's own common mistakes not yet shown.
+        reds = 0
+        for mv, s, n in lst:
+            if mv in done or s < LICHESS_SHARE: continue
+            l = loss(board, mv)
+            if l >= MISTAKE:
+                m = dst.add_variation(mv); m.nags = {mistake_nag(l)}; done.add(mv)
+                if reds < 2 and dst.parent is not None: add_arrow(dst, 'red', mv.from_square, mv.to_square); reds += 1
+                b = board.copy(); b.push(mv); refutation(m, b, chapter, side)
+                note(chapter, 'mistake', san_line(board), board.san(mv), f'your common mistake ({s:.0%}, loses {l})')
+        board.push(mainmove)
+        build(chapter, side, kids[0] if kids else None, node, board, reach, main, user)
+        board.pop()
+    else:
+        kids = list(src.variations) if src is not None else []
+        # End of a line: at a quiet position past the minimum depth, once the user's own moves have run out.
+        minimum = MIN_MAIN if main else MIN_SIDE
+        if not kids and (move_no > MAX_MOVE or (move_no > minimum and not only_move_next(board))): return
+        lst, lT = shares(board, lichess(board))
+        mst, mT = shares(board, masters(board))
+        share_l = {mv: s for mv, s, n in lst}; share_m = {mv: s for mv, s, n in mst}
+        wanted = {}
+        for mv, s, n in (mst[:3] if mT >= MASTERS_MIN else []):
+            if s >= MASTERS_SHARE: wanted[mv] = f'{s:.0%} of master games'
+        for mv, s, n in lst:
+            if reach * s >= REACH and mv not in wanted: wanted[mv] = f'not rarely reached ({reach * s:.1%} of your games)'
+        mistakes = {}
+        for mv, s, n in lst:
+            if s >= LICHESS_SHARE:
+                l = loss(board, mv)
+                if l >= MISTAKE: mistakes[mv] = (s, l); wanted.pop(mv, None)
+                elif mv not in wanted:
+                    # testing: club players' natural reply (their most played move) then loses 1.0 or more
+                    b = board.copy(); b.push(mv)
+                    nat, _ = shares(b, lichess(b))
+                    if nat and loss(b, nat[0][0]) >= MISTAKE: wanted[mv] = f'testing ({s:.0%}; the natural {b.san(nat[0][0])} loses)'
+        # Where the data is too thin for any reply to qualify (few master games, rarely reached) but the line must go
+        # on (before the minimum depth, or still forcing): one reply carries it, the user's own if there is one,
+        # else club players' most played move, else Stockfish's best.
+        if not wanted and (move_no <= minimum or only_move_next(board)) and move_no <= MAX_MOVE:
+            own = next((c.move for c in kids if c.move not in mistakes), None)
+            club = next((mv for mv, s, n in lst if mv not in mistakes), None)
+            mv = own or club or chess.Move.from_uci(ev(board, 1)[0][0])
+            wanted[mv] = 'continues the line where the data is thin' + ('' if own else (' (club players\' most played)' if club else " (Stockfish's best)"))
+        kept = []
+        for c in kids:
+            if c.move in mistakes: continue
+            if c.move in wanted or san_line(board) + ' ' + board.san(c.move) in KEEP:
+                kept.append(c)
+            else:
+                note(chapter, 'delete', san_line(board), board.san(c.move), f"white move not in the model (Lichess {share_l.get(c.move, 0):.0%}, masters {share_m.get(c.move, 0):.0%})")
+        order = [c.move for c in kept] + [mv for mv in wanted if mv not in [c.move for c in kept]]
+        reds = 0
+        for mv in order:
+            c = next((k for k in kept if k.move == mv), None)
+            if c is None: note(chapter, 'add', san_line(board), board.san(mv), wanted[mv])
+            node = dst.add_variation(mv)
+            if c is not None: node.comment, node.nags = c.comment, set(c.nags); node.set_arrows(c.arrows())
+            s = share_l.get(mv, 0)
+            board.push(mv)
+            build(chapter, side, c, node, board, reach * (s if lT else 1), main and mv == order[0], user)
+            board.pop()
+        for mv, (s, l) in sorted(mistakes.items(), key=lambda x: -x[1][0]):
+            old = next((k for k in kids if k.move == mv), None)
+            m = dst.add_variation(mv); m.nags = {mistake_nag(l)}
+            if old is not None: m.comment = old.comment
+            if reds < 2 and dst.parent is not None: add_arrow(dst, 'red', mv.from_square, mv.to_square); reds += 1
+            b = board.copy(); b.push(mv); refutation(m, b, chapter, side)
+            if old is None or mistake_nag(l) not in old.nags:
+                note(chapter, 'mistake' if old is None else 'mistake-format', san_line(board), board.san(mv), f'common mistake ({s:.0%} of your level, loses {l})')
+
+pgn_text = L.study_pgn(STUDY)
+open(os.path.join(OUTDIR, 'before.pgn'), 'w').write(pgn_text)
+games = []
+pg = io.StringIO(pgn_text)
+while (g := chess.pgn.read_game(pg)) is not None: games.append(g)
+for g in games:
+    chapter = g.headers['ChapterName']; side = chess.WHITE if g.headers.get('Orientation') == 'white' else chess.BLACK
+    new = chess.pgn.Game(); new.headers.clear(); new.headers['Event'] = chapter
+    mains = [[m.uci() for m in x.mainline_moves()] for x in games]
+    common = 0
+    while all(len(m) > common for m in mains) and len({m[common] for m in mains}) == 1: common += 1
+    opening = g.headers.get('StudyName', '').split(' (')[0]
+    names = {e: n for c, n, _, e in json.load(open(OPENINGS))}
+    b = chess.Board(); start = 0
+    for i, mv in enumerate(g.mainline_moves()):
+        b.push(mv)
+        if names.get(b.epd(), '').startswith(opening): start = i + 1; break
+    SCOPE['start'] = start or 1
+    SCOPE['entry'] = common + 1 if len(games) > 1 else SCOPE['start']
+    print(f"{chapter}: the study's opening starts at ply {SCOPE['start']}, the chapter's entry move is ply {SCOPE['entry']}", flush=True)
+    new.comment = g.comment
+    build(chapter, side, g, new, chess.Board(), 1.0, True, True)
+    open(os.path.join(OUTDIR, chapter.replace(' ', '-').lower() + '.pgn'), 'w').write(str(new) + '\n')
+    moves = yours = lines = 0; deepest = 0
+    def count(n, b):
+        global moves, yours, lines, deepest
+        if not n.variations: lines += 1; deepest = max(deepest, b.fullmove_number)
+        for c in n.variations:
+            moves += 1; yours += b.turn == side
+            b.push(c.move); count(c, b); b.pop()
+    count(new, chess.Board())
+    print(f'built {chapter}: {moves} moves, {yours} of the study side\'s positions, {lines} lines, deepest move {deepest}', flush=True)
+_save_engine(True)
+engine.quit()
+json.dump(changes, open(os.path.join(OUTDIR, 'changes.json'), 'w'), indent=1)
+print(len(changes), 'changes')
