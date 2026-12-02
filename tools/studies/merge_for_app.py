@@ -71,7 +71,11 @@ if __name__ == '__main__':
         backup = json.load(open(args[args.index('--backup') + 1])); account = backup.get('account')
         for spec in [args[i + 1] for i, a in enumerate(args) if a == '--transfer']:
             t = transfer(backup, spec)
-            for part in history: history[part].update(t[part])
+            for part in history:   # several old chapters can share a position (e.g. the first moves): keep all their tries, the last 10
+                for k, v in t[part].items():
+                    both = history[part].get(k, []) + v
+                    when = (lambda a: a.get('at') or 0) if part == 'positions' else (lambda a: a or 0)
+                    history[part][k] = sorted({json.dumps(a, sort_keys=True): a for a in both}.values(), key=when)[-10:]
     merge = {'app': 'chess-opening-trainer', 'version': 7, 'exportedAt': datetime.datetime.now(datetime.timezone.utc).isoformat(),
              **({'account': account} if account else {}), 'history': history, 'moveStats': statistics(), 'evals': evaluations()}
     json.dump(merge, open(out_path, 'w'))

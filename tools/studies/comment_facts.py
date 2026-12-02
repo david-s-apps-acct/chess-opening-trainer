@@ -63,6 +63,7 @@ def ev(b):
 games = []
 pg = io.StringIO(L.study_pgn(STUDY)); open(os.path.join(OUT, 'before.pgn'), 'w').write(pg.getvalue())
 while (g := chess.pgn.read_game(pg)) is not None: games.append(g)
+games = [g for g in games if '(ignore)' not in g.headers.get('ChapterName', '')]  # chapters the user marks "(ignore)" are left alone
 facts = {}
 for g in games:
     chapter = g.headers['ChapterName']; side = chess.WHITE if g.headers.get('Orientation') == 'white' else chess.BLACK
