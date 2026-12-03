@@ -120,7 +120,11 @@ import chess.svg
 
 changes = []
 CHOICES = json.load(open(os.path.join(OUTDIR, 'choices.json'))) if os.path.exists(os.path.join(OUTDIR, 'choices.json')) else {}  # the user's main moves where the study has none: {'line': 'SAN'}
-KEEP = set(json.load(open(os.path.join(OUTDIR, 'keep.json')))) if os.path.exists(os.path.join(OUTDIR, 'keep.json')) else set()  # the user's vetoes: 'line move'
+KEEP = set(json.load(open(os.path.join(OUTDIR, 'keep.json')))) if os.path.exists(os.path.join(OUTDIR, 'keep.json')) else set()
+# the user's vetoes: lines ("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. d4") kept with everything after them
+def vetoed(board, mv):
+    b = board.copy(); b.push(mv); line = chess.Board().variation_san(b.move_stack)
+    return any(line == k or line.startswith(k + ' ') for k in KEEP)
 def note(chapter, kind, line, move, detail=''):
     changes.append({'chapter': chapter, 'kind': kind, 'line': line, 'move': move, 'detail': detail})
 
@@ -132,7 +136,8 @@ def only_move_next(board):
     o = ev(b, 2)
     return len(o) > 1 and o[0][1] - o[1][1] >= FORCING
 
-def mistake_nag(l): return chess.pgn.NAG_BLUNDER if l >= BLUNDER else chess.pgn.NAG_MISTAKE
+def mistake_nag(l): return chess.pgn.NAG_BLUNDER if l >= BLUNDER else chess.pgn.NAG_MISTAKE if l >= MISTAKE else chess.pgn.NAG_DUBIOUS_MOVE
+def marked(c): return bool(c.nags & {2, 4, 6})   # the user's ?, ?? or ?!
 
 NAMES = {e: n for c, n, _, e in json.load(open(OPENINGS))}
 def named_opening(board, mv):
@@ -185,6 +190,8 @@ def refutation(node, board, chapter, side, old=None):
         reply = chess.Move.from_uci(ev(b, 1)[0][0]); node = node.add_variation(reply); b.push(reply)
 
 OWNER = {}  # positions on a chapter's main line (from a first pass): EPD -> (chapter, its next main move, moves there)
+OPENING_ALIASES = {'Alapin Sicilian': 'Sicilian Defense: Alapin Variation', 'London System': "Queen's Pawn Game: London System"}
+OTHER_MAINS = set()  # for a Sidelines chapter: (moves so far, move) on the other chapters' main lines, left to them
 SEEN = {}  # positions built in this chapter: EPD -> (node, line), for transpositions
 SCOPE = {'start': 0, 'entry': 0}  # plies: where the study's opening starts, and the move entering this chapter
 def in_study(p): return p + 1 >= SCOPE['start']   # the move at ply index p is within the study's opening
@@ -249,7 +256,7 @@ def build(chapter, side, src, dst, board, reach, main, user):
             # The user's own deviations from the chapter's line before its entry move: kept only when the model wants
             # them (10% or more of master games, or not rarely reached), or the user vetoed the deletion.
             if (i > 0 and in_study(p) and board.turn != side and mshare.get(c.move, 0) < MASTERS_SHARE
-                    and reach * shared.get(c.move, 0) < REACH and san_line(board) + ' ' + board.san(c.move) not in KEEP):
+                    and reach * shared.get(c.move, 0) < REACH and not vetoed(board, c.move)):
                 note(chapter, 'delete', san_line(board), board.san(c.move), f"white move not in the model (Lichess {shared.get(c.move, 0):.0%}, masters {mshare.get(c.move, 0):.0%})")
                 continue
             node = dst.add_variation(c.move); node.comment, node.nags = c.comment, set(c.nags); node.set_arrows(c.arrows())
@@ -260,8 +267,12 @@ def build(chapter, side, src, dst, board, reach, main, user):
         return
     if board.turn == side:
         kids = list(src.variations) if src is not None else []
-        if kids:
-            mainmove = kids[0].move
+        # The user's main move is their first move without a mark: a move they marked ?, ?? or ?! is never their
+        # recommendation (e.g. 15...g5?? in their Marshall chapter, there to warn), only a mistake branch.
+        main_src = next((c for c in kids if not marked(c)), None)
+        others = [c for c in kids if c is not main_src]
+        if main_src is not None:
+            mainmove = main_src.move
         else:
             mst, mT = shares(board, masters(board))
             best = chess.Move.from_uci(ev(board, 1)[0][0])
@@ -271,14 +282,16 @@ def build(chapter, side, src, dst, board, reach, main, user):
         l = loss(board, mainmove)
         if l >= SOUND: note(chapter, 'decide', san_line(board), board.san(mainmove), f'your main move loses {l}: replace?')
         node = dst.add_variation(mainmove)
-        if kids: node.comment, node.nags = kids[0].comment, set(kids[0].nags); [node.set_arrows(kids[0].arrows())]
+        if main_src is not None: node.comment, node.nags = main_src.comment, set(main_src.nags); node.set_arrows(main_src.arrows())
         lst, lT = shares(board, lichess(board))
         mst, mT = shares(board, masters(board))
         done = {mainmove}
         # The user's alternatives: sound -> one move; a common mistake -> mistake branch; otherwise deleted.
-        for c in kids[1:]:
+        for c in others:
             done.add(c.move); l = loss(board, c.move); s = next((x[1] for x in lst if x[0] == c.move), 0)
-            if s >= MISTAKE_SHARE and l >= MISTAKE:
+            if marked(c) and l < SOUND:
+                note(chapter, 'mark', san_line(board), board.san(c.move), f"your mark {''.join({2: '?', 4: '??', 6: '?!'}[x] for x in c.nags if x in (2, 4, 6))} but it loses only {l}: kept as a sound alternative, the mark removed")
+            if (s >= MISTAKE_SHARE and l >= MISTAKE) or (marked(c) and l >= SOUND):   # common, or marked by the user
                 n = dst.add_variation(c.move); n.comment = c.comment; n.nags = {mistake_nag(l)}
                 if dst.parent is not None: add_arrow(dst, 'red', c.move.from_square, c.move.to_square)
                 b = board.copy(); b.push(c.move); refutation(n, b, chapter, side, c)
@@ -311,7 +324,7 @@ def build(chapter, side, src, dst, board, reach, main, user):
                 b = board.copy(); b.push(mv); refutation(m, b, chapter, side)
                 note(chapter, 'mistake', san_line(board), board.san(mv), f'your common mistake ({s:.0%}, loses {l})')
         board.push(mainmove)
-        build(chapter, side, kids[0] if kids else None, node, board, reach, main, user)
+        build(chapter, side, main_src, node, board, reach, main, user)
         board.pop()
     else:
         kids = list(src.variations) if src is not None else []
@@ -346,6 +359,11 @@ def build(chapter, side, src, dst, board, reach, main, user):
                     b = board.copy(); b.push(mv)
                     nat, _ = shares(b, lichess(b))
                     if nat and loss(b, nat[0][0]) >= MISTAKE: wanted[mv] = f'testing ({s:.0%}; the natural {b.san(nat[0][0])} loses)'
+        # The opponent's moves the user marked ?, ?? or ?! that lose 0.5 or more stay, as mistake branches, however rare.
+        for c in kids:   # (and those the user keeps by veto, e.g. 4...dxe5 in the Philidor's Opera Game line)
+            if (marked(c) or vetoed(board, c.move)) and c.move not in mistakes and c.move not in gambits:
+                l = loss(board, c.move)
+                if l >= SOUND: mistakes[c.move] = (share_l.get(c.move, 0), l); wanted.pop(c.move, None)
         # Where the data is too thin for any reply to qualify (few master games, rarely reached) but the line must go
         # on (before the minimum depth, or still forcing): one reply carries it, the user's own if there is one,
         # else club players' most played move, else Stockfish's best.
@@ -357,10 +375,12 @@ def build(chapter, side, src, dst, board, reach, main, user):
         kept = []
         for c in kids:
             if c.move in mistakes: continue
-            if c.move in wanted or san_line(board) + ' ' + board.san(c.move) in KEEP:
+            if (c.move in wanted or vetoed(board, c.move)) and (' '.join(m.uci() for m in board.move_stack), c.move.uci()) not in OTHER_MAINS:
                 kept.append(c)
             else:
                 note(chapter, 'delete', san_line(board), board.san(c.move), f"white move not in the model (Lichess {share_l.get(c.move, 0):.0%}, masters {share_m.get(c.move, 0):.0%})")
+        here = ' '.join(m.uci() for m in board.move_stack)
+        for mv in [m for m in wanted if (here, m.uci()) in OTHER_MAINS]: wanted.pop(mv)   # another chapter's line
         order = [c.move for c in kept] + [mv for mv in wanted if mv not in [c.move for c in kept]]
         reds = 0
         for mv in order:
@@ -390,20 +410,72 @@ games = []
 pg = io.StringIO(pgn_text)
 while (g := chess.pgn.read_game(pg)) is not None: games.append(g)
 games = [g for g in games if '(ignore)' not in g.headers.get('ChapterName', '')]  # chapters the user marks "(ignore)" are left alone
+# Merges from the part 1 plan (merges.json: {"target chapter": ["merged chapter", ...]}): the merged chapters' moves are
+# added to the target's before building, and they're not built themselves (deleted after the apply).
+MERGES = json.load(open(os.path.join(OUTDIR, 'merges.json'))) if os.path.exists(os.path.join(OUTDIR, 'merges.json')) else {}
+def merge_into(dst, src):
+    for c in src.variations:
+        d = next((x for x in dst.variations if x.move == c.move), None)
+        if d is None:
+            d = dst.add_variation(c.move); d.nags = set(c.nags); d.comment = c.comment; d.set_arrows(c.arrows())
+        merge_into(d, c)
+by_name = {g.headers['ChapterName']: g for g in games}
+for target, sources in MERGES.items():
+    for src_name in sources:
+        if src_name in by_name and target in by_name: merge_into(by_name[target], by_name[src_name])
+games = [g for g in games if g.headers['ChapterName'] not in {s_ for v in MERGES.values() for s_ in v}]
+# The user's lines that lead into another chapter's main line belong to that chapter (e.g. anti-Marshall lines, 8.a4,
+# in the user's old Marshall chapter go to the Anti-Marshall chapter): moved there before building.
+def node_at(game, moves):
+    n = game
+    for mv in moves:
+        n = next((c for c in n.variations if c.move == mv), None)
+        if n is None: return None
+    return n
+for a in games:
+    own = list(a.mainline_moves())
+    for b in games:
+        if b is a: continue
+        line = list(b.mainline_moves())
+        for i, mv in enumerate(line):
+            if i < len(own) and own[i] == mv: continue          # still on A's own main line
+            if line[:i] != own[:i]: break                       # B has left A's main line earlier: nothing more to check
+            na, nb = node_at(a, line[:i]), node_at(b, line[:i])
+            c = next((x for x in na.variations if x.move == mv), None) if na is not None else None
+            if c is None or nb is None: break
+            d = next((x for x in nb.variations if x.move == mv), None)
+            if d is None: d = nb.add_variation(mv); d.nags = set(c.nags); d.comment = c.comment; d.set_arrows(c.arrows())
+            merge_into(d, c); na.remove_variation(c)
+            print(f"moved the user's {chess.Board().variation_san(line[:i + 1])} from {a.headers['ChapterName']} to {b.headers['ChapterName']}", flush=True)
+            break
 def make(g, write):
         chapter = g.headers['ChapterName']; side = chess.WHITE if g.headers.get('Orientation') == 'white' else chess.BLACK
         new = chess.pgn.Game(); new.headers.clear(); new.headers['Event'] = chapter
-        mains = [[m.uci() for m in x.mainline_moves()] for x in games]
-        common = 0
-        while all(len(m) > common for m in mains) and len({m[common] for m in mains}) == 1: common += 1
-        opening = g.headers.get('StudyName', '').split(' (')[0]
+        mine = [m.uci() for m in g.mainline_moves()]
+        def shared(a, b):
+            k = 0
+            while k < len(a) and k < len(b) and a[k] == b[k]: k += 1
+            return k
+        others = [[m.uci() for m in x.mainline_moves()] for x in games if x is not g]
+        # Where the study's opening starts: the first position along the chapter's main line that Lichess names for the
+        # study's opening (or the chapter's, in a study of several openings, e.g. "Other openings (White)").
+        study_name = g.headers.get('StudyName', '').split(' (')[0]
+        openings = [OPENING_ALIASES.get(n, n) for n in (study_name, chapter) if n]
         names = {e: n for c, n, _, e in json.load(open(OPENINGS))}
         b = chess.Board(); start = 0
         for i, mv in enumerate(g.mainline_moves()):
             b.push(mv)
-            if names.get(b.epd(), '').startswith(opening): start = i + 1; break
+            if any(names.get(b.epd(), '').startswith(o) for o in openings): start = i + 1; break
         SCOPE['start'] = start or 1
-        SCOPE['entry'] = common + 1 if len(games) > 1 else SCOPE['start']
+        # Each chapter starts where its main line leaves the other chapters' (e.g. the Ruy Lopez (Black)'s Chigorin
+        # at 8...d6, its Anti-Marshall at 8.a4); a Sidelines chapter takes everything from the opening's start that the
+        # other chapters' main lines don't (the user's layout, 2 December 2026).
+        sidelines = 'Sidelines' in chapter
+        SCOPE['entry'] = SCOPE['start'] if sidelines or not others else max(shared(mine, o) for o in others) + 1
+        OTHER_MAINS.clear()
+        if sidelines:
+            own = {(' '.join(mine[:i]), mine[i]) for i in range(len(mine))}
+            for o in others: OTHER_MAINS.update((' '.join(o[:i]), o[i]) for i in range(len(o)) if (' '.join(o[:i]), o[i]) not in own)
         print(f"{chapter}: the study's opening starts at ply {SCOPE['start']}, the chapter's entry move is ply {SCOPE['entry']}", flush=True)
         new.comment = g.comment
         SEEN.clear()
