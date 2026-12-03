@@ -38,6 +38,6 @@ class Cache:
         if self.unsaved >= self.save_every: self.save()
         return data
     def save(self):
-        tmp = self.path + '.tmp'
+        tmp = f'{self.path}.{os.getpid()}.tmp'   # one per process, so two tools saving at once can't collide
         json.dump(self.items, open(tmp, 'w')); os.replace(tmp, self.path); self.unsaved = 0
     def __len__(self): return len(self.items)
